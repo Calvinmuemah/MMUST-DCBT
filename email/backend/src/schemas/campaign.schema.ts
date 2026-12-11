@@ -34,11 +34,20 @@ export const testEmailSchema = z.object({
 
 export const campaignLogsQuerySchema = z.object({
   status: z.enum(['', 'pending', 'sent', 'failed', 'skipped']).optional().default(''),
+  batchNumber: z.coerce.number().int().min(1).optional(),
   page: z.coerce.number().int().min(1).optional().default(1),
   pageSize: z.coerce.number().int().min(1).max(200).optional().default(50)
 });
 
+export const retryFailedCampaignSchema = z.object({
+  batchNumbers: z.array(z.number().int().min(1)).min(1).optional(),
+  logIds: z.array(z.string().uuid()).min(1).optional()
+}).refine((value) => !(value.batchNumbers && value.logIds), {
+  message: 'Choose batch collections or specific email rows, not both'
+}).optional().default({});
+
 export type TargetFilterInput = z.infer<typeof targetFilterSchema>;
 export type CreateCampaignInput = z.infer<typeof createCampaignSchema>;
 export type StartCampaignInput = z.infer<typeof startCampaignSchema>;
+export type RetryFailedCampaignInput = z.infer<typeof retryFailedCampaignSchema>;
 export type CampaignLogsQuery = z.infer<typeof campaignLogsQuerySchema>;

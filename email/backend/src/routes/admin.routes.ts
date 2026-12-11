@@ -51,6 +51,7 @@ import {
   campaignIdParamSchema,
   campaignLogsQuerySchema,
   createCampaignSchema,
+  retryFailedCampaignSchema,
   startCampaignSchema,
   updateCampaignSchema,
   testEmailSchema
@@ -219,6 +220,7 @@ export function createAdminRouter(): Router {
     '/email-campaigns/:id/retry-failed',
     requireRole('super_admin', 'research_admin'),
     validateParams(campaignIdParamSchema),
+    validateBody(retryFailedCampaignSchema),
     retryCampaignController
   );
   router.get(

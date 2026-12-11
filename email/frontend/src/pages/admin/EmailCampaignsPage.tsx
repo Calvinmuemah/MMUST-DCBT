@@ -73,7 +73,11 @@ export function EmailCampaignsPage() {
   const [testEmail, setTestEmail] = useState('');
   const [logsCampaignId, setLogsCampaignId] = useState<string | null>(null);
   const [logs, setLogs] = useState<EmailLogItem[]>([]);
+  const [logsStatusFilter, setLogsStatusFilter] = useState('');
+  const [logsBatchFilter, setLogsBatchFilter] = useState('');
+  const [selectedLogIds, setSelectedLogIds] = useState<string[]>([]);
   const [loadingLogs, setLoadingLogs] = useState(false);
+  const [retryingLogs, setRetryingLogs] = useState(false);
 
   const loadCampaigns = async () => {
     setLoading(true);
@@ -192,7 +196,7 @@ export function EmailCampaignsPage() {
 
   const handleAction = async (
     id: string,
-    action: 'pause' | 'resume' | 'retry-failed'
+    action: 'pause' | 'resume'
   ) => {
     try {
       await apiRequest(`/admin/email-campaigns/${id}/${action}`, { method: 'POST' });
@@ -230,20 +234,62 @@ export function EmailCampaignsPage() {
     }
   };
 
-  const openLogs = async (id: string) => {
-    setLogsCampaignId(id);
+  const fetchCampaignLogs = async (id: string, status: string, batchNumber: string) => {
     setLoadingLogs(true);
     try {
+      const params = new URLSearchParams({ pageSize: '100' });
+      if (status) params.set('status', status);
+      if (batchNumber) params.set('batchNumber', batchNumber);
       const res = await apiRequest<{ items: EmailLogItem[] }>(
-        `/admin/email-campaigns/${id}/logs?pageSize=100`
+        `/admin/email-campaigns/${id}/logs?${params.toString()}`
       );
       setLogs(res.items);
+      setSelectedLogIds([]);
     } catch (err) {
       addToast('error', err instanceof Error ? err.message : 'Failed to load logs');
     } finally {
       setLoadingLogs(false);
     }
   };
+
+  const openLogs = async (id: string, status = '') => {
+    setLogsCampaignId(id);
+    setLogsStatusFilter(status);
+    setLogsBatchFilter('');
+    setSelectedLogIds([]);
+    await fetchCampaignLogs(id, status, '');
+  };
+
+  const retryFailedLogs = async (selection: { batchNumbers?: number[]; logIds?: string[] }) => {
+    if (!logsCampaignId) return;
+    const scope = selection.logIds
+      ? `${selection.logIds.length} selected failed email(s)`
+      : selection.batchNumbers?.length
+        ? `failed emails in Batch ${selection.batchNumbers.join(', Batch ')}`
+        : 'all failed emails in this campaign';
+    if (!window.confirm(`Retry ${scope}?`)) return;
+    setRetryingLogs(true);
+    try {
+      const result = await apiRequest<{ resetCount: number }>(
+        `/admin/email-campaigns/${logsCampaignId}/retry-failed`,
+        { method: 'POST', body: JSON.stringify(selection) }
+      );
+      addToast('success', `${result.resetCount} failed email(s) queued for retry.`);
+      setSelectedLogIds([]);
+      await Promise.all([
+        loadCampaigns(),
+        fetchCampaignLogs(logsCampaignId, logsStatusFilter, logsBatchFilter)
+      ]);
+    } catch (err) {
+      addToast('error', err instanceof Error ? err.message : 'Failed emails could not be retried');
+    } finally {
+      setRetryingLogs(false);
+    }
+  };
+
+  const visibleFailedLogIds = logs.filter((log) => log.status === 'failed').map((log) => log.id);
+  const allVisibleFailedSelected = visibleFailedLogIds.length > 0 &&
+    visibleFailedLogIds.every((id) => selectedLogIds.includes(id));
 
   return (
     <AdminLayout>
@@ -422,11 +468,11 @@ export function EmailCampaignsPage() {
                     {(c.failed_count ?? 0) > 0 && (
                       <button
                         type="button"
-                        onClick={() => void handleAction(c.id, 'retry-failed')}
+                        onClick={() => void openLogs(c.id, 'failed')}
                         className="inline-flex items-center gap-1 rounded-lg border border-red-300 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-800 hover:bg-red-100"
                       >
                         <RotateCcw className="h-3.5 w-3.5" />
-                        Retry Failed
+                        Review Failed
                       </button>
                     )}
                     <button
@@ -705,25 +751,110 @@ export function EmailCampaignsPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
           <div className="max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-2xl bg-white p-6 shadow-xl">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-              <h3 className="text-base font-bold text-slate-900">Campaign Email Logs</h3>
+              <div>
+                <h3 className="text-base font-bold text-slate-900">Campaign Email Logs</h3>
+                <p className="mt-1 text-xs text-slate-500">Failed emails can be retried individually or by batch.</p>
+              </div>
               <button type="button" onClick={() => setLogsCampaignId(null)}>
                 <X className="h-5 w-5 text-slate-400" />
               </button>
+            </div>
+            <div className="mt-4 flex flex-wrap items-end justify-between gap-3">
+              <div className="flex flex-wrap gap-2">
+                <label className="text-xs font-medium text-slate-600">
+                  Status
+                  <select
+                    value={logsStatusFilter}
+                    onChange={(e) => {
+                      const status = e.target.value;
+                      setLogsStatusFilter(status);
+                      if (logsCampaignId) void fetchCampaignLogs(logsCampaignId, status, logsBatchFilter);
+                    }}
+                    className="mt-1 block rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800"
+                  >
+                    <option value="">All statuses</option>
+                    <option value="failed">Failed</option>
+                    <option value="pending">Pending</option>
+                    <option value="sent">Sent</option>
+                    <option value="skipped">Skipped</option>
+                  </select>
+                </label>
+                <label className="text-xs font-medium text-slate-600">
+                  Batch
+                  <select
+                    value={logsBatchFilter}
+                    onChange={(e) => {
+                      const batch = e.target.value;
+                      setLogsBatchFilter(batch);
+                      if (logsCampaignId) void fetchCampaignLogs(logsCampaignId, logsStatusFilter, batch);
+                    }}
+                    className="mt-1 block rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800"
+                  >
+                    <option value="">All batches</option>
+                    {collections.map((collection) => (
+                      <option key={collection.batch_number} value={collection.batch_number}>
+                        Batch {collection.batch_number}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {selectedLogIds.length > 0 && (
+                  <button
+                    type="button"
+                    disabled={retryingLogs}
+                    onClick={() => void retryFailedLogs({ logIds: selectedLogIds })}
+                    className="inline-flex items-center gap-1 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs font-semibold text-red-800 disabled:opacity-50"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    Retry selected ({selectedLogIds.length})
+                  </button>
+                )}
+                {logsStatusFilter === 'failed' && (
+                  <button
+                    type="button"
+                    disabled={retryingLogs || logs.length === 0}
+                    onClick={() => void retryFailedLogs({
+                      ...(logsBatchFilter ? { batchNumbers: [Number(logsBatchFilter)] } : {})
+                    })}
+                    className="inline-flex items-center gap-1 rounded-lg bg-red-700 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    {logsBatchFilter ? `Retry all failed in Batch ${logsBatchFilter}` : 'Retry all failed'}
+                  </button>
+                )}
+              </div>
             </div>
             {loadingLogs ? (
               <LoadingSpinner label="Loading email logs..." />
             ) : logs.length === 0 ? (
               <p className="py-8 text-center text-sm text-slate-500">
-                No emails have been queued in this campaign yet.
+                No emails match these filters.
               </p>
             ) : (
               <div className="mt-4 overflow-x-auto rounded-lg border border-slate-200">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-50 text-slate-600">
                     <tr>
+                      <th className="px-3 py-2">
+                        <input
+                          type="checkbox"
+                          aria-label="Select all visible failed emails"
+                          checked={allVisibleFailedSelected}
+                          disabled={visibleFailedLogIds.length === 0}
+                          onChange={(e) => setSelectedLogIds((current) => {
+                            if (e.target.checked) {
+                              return [...new Set([...current, ...visibleFailedLogIds])];
+                            }
+                            return current.filter((id) => !visibleFailedLogIds.includes(id));
+                          })}
+                        />
+                      </th>
                       <th className="px-3 py-2">#</th>
                       <th className="px-3 py-2">Code</th>
                       <th className="px-3 py-2">Recipient</th>
+                      <th className="px-3 py-2">Batch</th>
                       <th className="px-3 py-2">Status</th>
                       <th className="px-3 py-2">Attempts</th>
                       <th className="px-3 py-2">Provider ID / Error</th>
@@ -733,9 +864,22 @@ export function EmailCampaignsPage() {
                   <tbody className="divide-y divide-slate-100">
                     {logs.map((l, idx) => (
                       <tr key={l.id}>
+                        <td className="px-3 py-2">
+                          {l.status === 'failed' && (
+                            <input
+                              type="checkbox"
+                              checked={selectedLogIds.includes(l.id)}
+                              aria-label={`Select failed email for ${l.participant_code}`}
+                              onChange={(e) => setSelectedLogIds((current) => e.target.checked
+                                ? [...current, l.id]
+                                : current.filter((id) => id !== l.id))}
+                            />
+                          )}
+                        </td>
                         <td className="px-3 py-2 font-mono text-slate-500">{idx + 1}</td>
                         <td className="px-3 py-2 font-mono">{l.participant_code}</td>
                         <td className="px-3 py-2">{l.recipient}</td>
+                        <td className="px-3 py-2">{l.batch_number ? `Batch ${l.batch_number}` : '—'}</td>
                         <td className="px-3 py-2">
                           <StatusBadge status={l.status} />
                         </td>

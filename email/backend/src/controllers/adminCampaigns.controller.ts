@@ -3,6 +3,7 @@ import { getRouteParam } from '../middleware/validate.js';
 import type {
   CampaignLogsQuery,
   CreateCampaignInput,
+  RetryFailedCampaignInput,
   StartCampaignInput
 } from '../schemas/campaign.schema.js';
 import {
@@ -165,7 +166,12 @@ export async function retryCampaignController(
   next: NextFunction
 ): Promise<void> {
   try {
-    const result = await retryFailedCampaignEmails(getRouteParam(req, 'id'), req.admin!.id, req.ip);
+    const result = await retryFailedCampaignEmails(
+      getRouteParam(req, 'id'),
+      req.admin!.id,
+      req.ip,
+      (req.body ?? {}) as RetryFailedCampaignInput
+    );
     res.status(200).json({ success: true, data: result });
   } catch (err) {
     next(err);

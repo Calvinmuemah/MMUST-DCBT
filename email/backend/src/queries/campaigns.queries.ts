@@ -1,5 +1,9 @@
 import { query } from '../db/pool.js';
-import type { CampaignLogsQuery, TargetFilterInput } from '../schemas/campaign.schema.js';
+import type {
+  CampaignLogsQuery,
+  RetryFailedCampaignInput,
+  TargetFilterInput
+} from '../schemas/campaign.schema.js';
 
 export interface EmailCampaignRow {
   id: string;
@@ -28,6 +32,7 @@ export interface EmailLogItemRow {
   recipient: string;
   school: string;
   programme: string;
+  batch_number: number | null;
   status: 'pending' | 'sent' | 'failed' | 'skipped';
   attempt_count: number;
   provider_message_id: string | null;
@@ -309,7 +314,24 @@ export async function markEmailLogFailure(
   );
 }
 
-export async function resetFailedLogsForRetry(campaignId: string): Promise<number> {
+export async function resetFailedLogsForRetry(
+  campaignId: string,
+  filter: RetryFailedCampaignInput = {}
+): Promise<number> {
+  const params: unknown[] = [campaignId];
+  let extraCondition = '';
+  if (filter.logIds?.length) {
+    params.push(filter.logIds);
+    extraCondition = ` AND id = ANY($${params.length}::uuid[])`;
+  } else if (filter.batchNumbers?.length) {
+    params.push(filter.batchNumbers);
+    extraCondition = ` AND EXISTS (
+      SELECT 1 FROM participants p
+      WHERE p.id = email_logs.participant_id
+        AND p.batch_number = ANY($${params.length}::int[])
+    )`;
+  }
+
   const res = await query(
     `UPDATE email_logs
      SET status = 'pending',
@@ -317,8 +339,8 @@ export async function resetFailedLogsForRetry(campaignId: string): Promise<numbe
          next_retry_at = NULL,
          error_message = NULL,
          updated_at = NOW()
-     WHERE campaign_id = $1 AND status = 'failed'`,
-    [campaignId]
+     WHERE campaign_id = $1 AND status = 'failed'${extraCondition}`,
+    params
   );
   return res.rowCount ?? 0;
 }
@@ -334,17 +356,23 @@ export async function listCampaignLogs(
     params.push(q.status);
     conditions.push(`el.status = $${params.length}`);
   }
+  if (q.batchNumber) {
+    params.push(q.batchNumber);
+    conditions.push(`p.batch_number = $${params.length}`);
+  }
 
   const where = `WHERE ${conditions.join(' AND ')}`;
   const countRes = await query<{ total: number }>(
-    `SELECT COUNT(*)::int AS total FROM email_logs el ${where}`,
+    `SELECT COUNT(*)::int AS total
+     FROM email_logs el
+     JOIN participants p ON p.id = el.participant_id ${where}`,
     params
   );
 
   const offset = (q.page - 1) * q.pageSize;
   const itemsRes = await query<EmailLogItemRow>(
     `SELECT el.id, el.campaign_id, el.participant_id, p.participant_code,
-            pc.full_name, el.recipient, p.school, p.programme,
+            pc.full_name, el.recipient, p.school, p.programme, p.batch_number,
             el.status, el.attempt_count, el.provider_message_id, el.error_message,
             el.next_retry_at, el.sent_at, el.created_at, el.updated_at
      FROM email_logs el

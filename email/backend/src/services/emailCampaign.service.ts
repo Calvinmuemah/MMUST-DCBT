@@ -33,6 +33,7 @@ import { getPortalSettingsRow } from '../queries/settings.queries.js';
 import type {
   CampaignLogsQuery,
   CreateCampaignInput,
+  RetryFailedCampaignInput,
   StartCampaignInput
 } from '../schemas/campaign.schema.js';
 import { generateAccessToken, hashAccessToken } from '../utils/crypto.js';
@@ -487,14 +488,18 @@ export async function resumeCampaign(
 export async function retryFailedCampaignEmails(
   campaignId: string,
   adminId: string,
-  ipAddress?: string
+  ipAddress?: string,
+  filter: RetryFailedCampaignInput = {}
 ): Promise<{ resetCount: number; campaign: EmailCampaignRow }> {
   const campaign = await findCampaignById(campaignId);
   if (!campaign) {
     throw new NotFoundError('Email campaign not found');
   }
+  if (campaign.status === 'sending') {
+    throw new ConflictError('Pause the campaign before retrying failed emails');
+  }
 
-  const resetCount = await resetFailedLogsForRetry(campaignId);
+  const resetCount = await resetFailedLogsForRetry(campaignId, filter);
   if (resetCount === 0) {
     throw new BadRequestError('No failed email logs to retry for this campaign');
   }
@@ -505,7 +510,7 @@ export async function retryFailedCampaignEmails(
     action: 'EMAIL_CAMPAIGN_RETRY_FAILED',
     entityType: 'email_campaign',
     entityId: campaignId,
-    metadata: { resetCount },
+    metadata: { resetCount, batchNumbers: filter.batchNumbers, logIds: filter.logIds },
     ipAddress: ipAddress ?? null
   });
 

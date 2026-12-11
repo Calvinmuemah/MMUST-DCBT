@@ -266,6 +266,7 @@ export interface EmailLogItem {
   participant_code: string;
   full_name: string;
   recipient: string;
+  batch_number: number | null;
   status: 'pending' | 'sent' | 'failed' | 'skipped';
   attempt_count: number;
   provider_message_id: string | null;
