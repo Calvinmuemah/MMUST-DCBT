@@ -76,7 +76,7 @@ export function ImportParticipantsModal({
           <div>
             <h2 className="text-lg font-bold text-slate-900">Import Sampled Participants</h2>
             <p className="text-xs text-slate-500">
-              Upload CSV or Excel (.xlsx) with columns: student_number, full_name, email, phone_number (optional), school, programme, year_of_study, gender (optional).
+              Upload CSV or Excel (.xlsx). This also accepts the sampled batch workbook columns (Username, Full Name, Registration Number, School, Current Year of Study, and Phone Number). Missing programme or year values are recorded as “Not provided”; other columns such as Batch_No are ignored.
             </p>
           </div>
           <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-600">

@@ -53,6 +53,7 @@ const HEADER_ALIASES: Record<string, keyof ImportCommitRow> = {
   student_name: 'fullName',
   email: 'email',
   email_address: 'email',
+  username: 'email',
   phone: 'phoneNumber',
   phone_number: 'phoneNumber',
   phonenumber: 'phoneNumber',
@@ -63,6 +64,7 @@ const HEADER_ALIASES: Record<string, keyof ImportCommitRow> = {
   program: 'programme',
   course: 'programme',
   year_of_study: 'yearOfStudy',
+  current_year_of_study: 'yearOfStudy',
   yearofstudy: 'yearOfStudy',
   year: 'yearOfStudy',
   study_year: 'yearOfStudy',
@@ -164,7 +166,7 @@ function mapRawRowToCandidate(raw: Record<string, string>): Record<string, strin
     email: '',
     phoneNumber: null,
     school: '',
-    programme: '',
+    programme: 'Not provided',
     yearOfStudy: '',
     gender: null
   };
@@ -175,6 +177,12 @@ function mapRawRowToCandidate(raw: Record<string, string>): Record<string, strin
       mapped[alias] = value === '' ? (alias === 'phoneNumber' || alias === 'gender' ? null : '') : value;
     }
   }
+
+  // The sampled batch workbooks do not include programme, and one row may have
+  // no year recorded. Keep those records importable while representing the gap
+  // explicitly instead of inventing a value.
+  if (!mapped.programme?.trim()) mapped.programme = 'Not provided';
+  if (!mapped.yearOfStudy?.trim()) mapped.yearOfStudy = 'Not provided';
 
   return mapped;
 }
