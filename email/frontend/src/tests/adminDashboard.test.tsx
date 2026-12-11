@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../components/common/ToastContext';
@@ -83,7 +83,7 @@ describe('Admin Navigation, Participant Table, and Email Campaign Controls', () 
     expect(screen.getByRole('link', { name: /Questionnaires/i })).toBeInTheDocument();
   });
 
-  it('renders email campaign controls (Preview, Test Email, Start Sending, Pause, Retry Failed)', async () => {
+  it('opens failed email logs from the Review Failed campaign action', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
       const url = String(input);
       if (url.includes('/auth/me')) {
@@ -91,6 +91,9 @@ describe('Admin Navigation, Participant Table, and Email Campaign Controls', () 
           admin: { id: 'a1', email: 'admin@mustdisability.com', fullName: 'PI Admin', role: 'super_admin' },
           csrfToken: 'csrf-123'
         });
+      }
+      if (url.includes('/logs')) {
+        return makeFetchResponse({ items: [] });
       }
       if (url.includes('/admin/email-campaigns')) {
         return makeFetchResponse({
@@ -140,6 +143,8 @@ describe('Admin Navigation, Participant Table, and Email Campaign Controls', () 
     expect(screen.getByRole('button', { name: /Preview/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Test Email/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Resume/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Retry Failed/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Review Failed/i }));
+    expect(await screen.findByText('Campaign Email Logs')).toBeInTheDocument();
+    expect(screen.getByLabelText('Status')).toHaveValue('failed');
   });
 });
