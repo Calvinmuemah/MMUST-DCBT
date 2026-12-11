@@ -20,16 +20,19 @@ import type { EmailCampaign, EmailLogItem, EmailProviderStatus } from '../../typ
 
 const DEFAULT_TEMPLATE = `Dear {{full_name}},
 
-You are invited to participate in the MMUST DCBT research questionnaire process at {{research_institution}}.
+You are invited to take part in a research study at {{research_institution}}. The study uses four questionnaires. Taking part is voluntary. Please read the study information and consent page before deciding whether to participate.
 
-Open the portal link below and enter the email address where you received this invitation:
+To begin, open the participant portal:
 {{invitation_link}}
 
-Your Participant Reference Code: {{participant_code}}
+When asked, enter the same email address where you received this invitation. If you choose to participate, the portal will guide you through the questionnaires in order. After submitting each one, return to the portal to continue when the next questionnaire is unlocked. Your progress is saved as submissions are verified.
 
-Please complete the four sequential questionnaires. Your progress is saved automatically after each verified submission.
+Your Participant Reference Code is {{participant_code}}. Keep it available for the questionnaires and enter it as shown.
 
-For assistance, contact {{research_contact_email}}.`;
+If you have questions about the study, contact the research team at {{research_contact_email}}.
+
+Kind regards,
+MMUST DCBT Research Team`;
 
 export function EmailCampaignsPage() {
   const { addToast } = useToast();
