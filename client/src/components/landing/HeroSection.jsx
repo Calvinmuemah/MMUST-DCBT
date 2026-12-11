@@ -68,6 +68,8 @@ export default function HeroSection() {
           </p>
           <a
             href="https://dcbtcare.com/dcbt_study/"
+            target="_blank"
+            rel="noopener noreferrer"
             onClick={() => trackEvent("study_questionnaire_click", { source: "hero_section" })}
             className="inline-flex w-full sm:w-auto items-center justify-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-6 py-3 text-sm font-semibold text-blue-800 shadow-sm transition-colors hover:bg-blue-100 active:bg-blue-200 sm:text-base"
           >
