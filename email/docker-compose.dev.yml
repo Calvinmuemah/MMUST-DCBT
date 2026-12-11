@@ -1,0 +1,20 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: most_dcbt_dev_postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-most_dcbt_portal}
+      POSTGRES_USER: ${POSTGRES_USER:-most_dcbt_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-most_dcbt_dev_password}
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - postgres_dev_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-most_dcbt_user} -d ${POSTGRES_DB:-most_dcbt_portal}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  postgres_dev_data:

@@ -1,0 +1,76 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: most_dcbt_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-most_dcbt_portal}
+      POSTGRES_USER: ${POSTGRES_USER:-most_dcbt_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-most_dcbt_dev_password}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-most_dcbt_user} -d ${POSTGRES_DB:-most_dcbt_portal}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - most_dcbt_internal
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: most_dcbt_backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-most_dcbt_user}:${POSTGRES_PASSWORD:-most_dcbt_dev_password}@postgres:5432/${POSTGRES_DB:-most_dcbt_portal}
+      PORT: 4000
+      TRUST_PROXY: "true"
+    networks:
+      - most_dcbt_internal
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: /api
+    container_name: most_dcbt_frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    networks:
+      - most_dcbt_internal
+
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: most_dcbt_nginx
+    restart: unless-stopped
+    depends_on:
+      - frontend
+      - backend
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:-mustdisability.com}
+    volumes:
+      - ./nginx/nginx.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ./certbot/conf:/etc/letsencrypt:ro
+      - ./certbot/www:/var/www/certbot:ro
+    networks:
+      - most_dcbt_internal
+
+volumes:
+  postgres_data:
+
+networks:
+  most_dcbt_internal:
+    driver: bridge

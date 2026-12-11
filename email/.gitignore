@@ -1,0 +1,28 @@
+# Dependencies
+node_modules/
+*/node_modules/
+
+# Build outputs
+dist/
+*/dist/
+build/
+*/build/
+
+# Environment & secrets
+.env
+.env.local
+.env.production
+*.pem
+*.key
+certbot/
+
+# Logs & OS
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+
+# Coverage & test artifacts
+coverage/
+*/coverage/
+.vitest/

@@ -29,6 +29,8 @@ jobs:
             client/package-lock.json
             admin/package-lock.json
             server/package-lock.json
+            email/backend/package-lock.json
+            email/frontend/package-lock.json
 
       # Verify Backend syntax
       - name: Install Server Dependencies
@@ -67,6 +69,26 @@ jobs:
           npm ci
           npm run build
 
+      # Typecheck & Build Study/Email Portal Backend (TypeScript)
+      - name: Typecheck & Build Study Portal Backend
+        run: |
+          cd email/backend
+          npm ci
+          npm run typecheck
+          npm run build
+
+      # Test & Build Study/Email Portal Frontend (Vite under /dcbt_study)
+      - name: Test & Build Study Portal Frontend (Vite)
+        env:
+          VITE_BASE_PATH: /dcbt_study/
+          VITE_API_BASE_URL: /dcbt_api
+        run: |
+          cd email/frontend
+          npm ci
+          npm run typecheck
+          npm test
+          npm run build
+
       # Archive artifacts for deployment
       - name: Archive Client Dist
         uses: actions/upload-artifact@v4
@@ -80,6 +102,13 @@ jobs:
         with:
           name: admin-dist
           path: admin/dist/
+          retention-days: 1
+
+      - name: Archive Study Portal Frontend Dist
+        uses: actions/upload-artifact@v4
+        with:
+          name: email-frontend-dist
+          path: email/frontend/dist/
           retention-days: 1
 
   # ===========================================================================
@@ -106,6 +135,12 @@ jobs:
         with:
           name: admin-dist
           path: admin/dist
+
+      - name: Download Study Portal Frontend Dist Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: email-frontend-dist
+          path: email/frontend/dist
 
       # Configure SSH Authentication
       - name: Setup SSH Keys
@@ -135,7 +170,9 @@ jobs:
                       /var/www/mmust-dcbt/releases/$RELEASE_ID/admin/dist \
                       /var/www/mmust-dcbt/server \
                       /var/www/mmust-dcbt/nginx \
-                      /var/www/mmust-dcbt/scripts"
+                      /var/www/mmust-dcbt/scripts \
+                      /var/www/dcbt-study/releases/$RELEASE_ID/dist \
+                      /var/www/dcbt-study/backend"
 
       # Sync Frontends into New Release Folder
       - name: Rsync Frontends to Release Folder
@@ -169,6 +206,23 @@ jobs:
 
           rsync -avz -e "ssh -p $PORT" \
             scripts/rollback.sh ${{ secrets.VPS_USERNAME }}@${{ secrets.VPS_HOST }}:/var/www/mmust-dcbt/rollback.sh
+
+          rsync -avz --delete -e "ssh -p $PORT" \
+            email/frontend/dist/ ${{ secrets.VPS_USERNAME }}@${{ secrets.VPS_HOST }}:/var/www/dcbt-study/releases/${{ env.RELEASE_ID }}/dist/
+
+          rsync -avz --delete \
+            --exclude 'node_modules' \
+            --exclude '.env' \
+            --exclude 'coverage' \
+            --exclude 'dist' \
+            -e "ssh -p $PORT" \
+            email/backend/ ${{ secrets.VPS_USERNAME }}@${{ secrets.VPS_HOST }}:/var/www/dcbt-study/backend/
+
+          rsync -avz -e "ssh -p $PORT" \
+            email/docker-compose.prod.yml ${{ secrets.VPS_USERNAME }}@${{ secrets.VPS_HOST }}:/var/www/dcbt-study/docker-compose.prod.yml
+
+          rsync -avz -e "ssh -p $PORT" \
+            email/.env.example ${{ secrets.VPS_USERNAME }}@${{ secrets.VPS_HOST }}:/var/www/dcbt-study/.env.example
 
       # Execute Blue-Green Zero-Downtime Rollout on VPS
       - name: Execute Blue-Green Container Swap & Atomic Symlink
@@ -318,8 +372,103 @@ jobs:
 
             # 10. Switch Frontend Atomic Symlink
             ln -sfn "$RELEASE_DIR" "$APP_DIR/current"
-            chmod -R 755 "$APP_DIR"
+            ln -sfn "/var/www/dcbt-study/releases/${{ env.RELEASE_ID }}" "/var/www/dcbt-study/current"
+            chmod -R 755 "$APP_DIR" "/var/www/dcbt-study"
             chmod 600 "$APP_DIR/.env"
+
+            # 10b. Deploy DCBT Study / Email Portal Backend (Neon PostgreSQL + Port 4000)
+            STUDY_DIR="/var/www/dcbt-study"
+            cd "$STUDY_DIR"
+            if [ ! -f .env ] && [ -f .env.example ]; then
+              cp .env.example .env
+            fi
+            touch .env
+            chmod 600 .env
+
+            set_study_env() {
+              local key="$1"
+              local val="$2"
+              local default_val="$3"
+              if [ -n "$val" ]; then
+                local escaped_val=$(printf '%s\n' "$val" | sed -e 's/[|\\&]/\\&/g')
+                if grep -q "^${key}=" .env; then
+                  sed -i "s|^${key}=.*|${key}=${escaped_val}|" .env
+                else
+                  echo "${key}=${val}" >> .env
+                fi
+              elif ! grep -q "^${key}=" .env && [ -n "$default_val" ]; then
+                echo "${key}=${default_val}" >> .env
+              fi
+            }
+
+            set_study_env "NODE_ENV" "production"
+            set_study_env "PORT" "4000"
+            set_study_env "APP_DOMAIN" "dcbtcare.com"
+            set_study_env "PUBLIC_PORTAL_URL" "https://dcbtcare.com/dcbt_study"
+            set_study_env "CORS_ORIGIN" "https://dcbtcare.com,https://www.dcbtcare.com"
+            set_study_env "DB_SSL" "true"
+            set_study_env "COOKIE_SECURE" "true"
+            set_study_env "TRUST_PROXY" "true"
+            if grep -q "^COOKIE_DOMAIN=" .env; then
+              sed -i "s|^COOKIE_DOMAIN=.*|COOKIE_DOMAIN=|" .env
+            else
+              echo "COOKIE_DOMAIN=" >> .env
+            fi
+
+            set_study_env "DATABASE_URL" "${{ secrets.STUDY_DATABASE_URL }}"
+            set_study_env "EMAIL_PROVIDER" "${{ secrets.STUDY_EMAIL_PROVIDER }}"
+            set_study_env "EMAIL_FROM" "${{ secrets.STUDY_EMAIL_FROM }}"
+            set_study_env "EMAIL_FROM_NAME" "${{ secrets.STUDY_EMAIL_FROM_NAME }}"
+            set_study_env "SMTP_HOST" "${{ secrets.STUDY_SMTP_HOST }}"
+            set_study_env "SMTP_PORT" "${{ secrets.STUDY_SMTP_PORT }}"
+            set_study_env "SMTP_SECURE" "${{ secrets.STUDY_SMTP_SECURE }}"
+            set_study_env "SMTP_USER" "${{ secrets.STUDY_SMTP_USER }}"
+            set_study_env "SMTP_PASSWORD" "${{ secrets.STUDY_SMTP_PASSWORD }}"
+            set_study_env "SEED_ADMIN_EMAIL" "${{ secrets.STUDY_SEED_ADMIN_EMAIL }}"
+            set_study_env "SEED_ADMIN_PASSWORD" "${{ secrets.STUDY_SEED_ADMIN_PASSWORD }}"
+            set_study_env "SEED_ADMIN_NAME" "${{ secrets.STUDY_SEED_ADMIN_NAME }}"
+
+            if [ -n "${{ secrets.STUDY_JWT_ACCESS_SECRET }}" ]; then
+              set_study_env "JWT_ACCESS_SECRET" "${{ secrets.STUDY_JWT_ACCESS_SECRET }}"
+            elif ! grep -q "^JWT_ACCESS_SECRET=" .env || grep -q "^JWT_ACCESS_SECRET=CHANGE_ME" .env; then
+              set_study_env "JWT_ACCESS_SECRET" "$(openssl rand -hex 32)"
+            fi
+
+            if [ -n "${{ secrets.STUDY_GOOGLE_WEBHOOK_SECRET }}" ]; then
+              set_study_env "GOOGLE_WEBHOOK_SECRET" "${{ secrets.STUDY_GOOGLE_WEBHOOK_SECRET }}"
+            elif ! grep -q "^GOOGLE_WEBHOOK_SECRET=" .env || grep -q "^GOOGLE_WEBHOOK_SECRET=CHANGE_ME" .env; then
+              set_study_env "GOOGLE_WEBHOOK_SECRET" "$(openssl rand -hex 32)"
+            fi
+
+            chmod 600 .env
+
+            STUDY_DB_URL=$(grep -E "^DATABASE_URL=" .env | head -n 1 | cut -d= -f2-)
+            if [ -z "$STUDY_DB_URL" ] || echo "$STUDY_DB_URL" | grep -qE "CHANGE_ME|localhost|127\.0\.0\.1"; then
+              echo "⚠️ [DCBT Study] Skipping backend container start: Neon DATABASE_URL not yet set in /var/www/dcbt-study/.env (or STUDY_DATABASE_URL secret)."
+            else
+              echo ">>> Building and starting dcbt_study_backend on port 4000 (Neon DB)..."
+              docker compose -f docker-compose.prod.yml up -d --build
+              STUDY_ATTEMPTS=0
+              STUDY_HEALTHY=false
+              while [ $STUDY_ATTEMPTS -lt 30 ]; do
+                if curl -s -f "http://127.0.0.1:4000/api/health" > /dev/null 2>&1; then
+                  STUDY_HEALTHY=true
+                  break
+                fi
+                sleep 2
+                STUDY_ATTEMPTS=$((STUDY_ATTEMPTS + 1))
+              done
+              if [ "$STUDY_HEALTHY" = false ]; then
+                echo "❌ [DCBT Study] dcbt_study_backend failed health check on port 4000!"
+                docker logs --tail 50 dcbt_study_backend || true
+                exit 1
+              fi
+              echo "✅ [DCBT Study] Backend healthy on port 4000!"
+            fi
+
+            cd "$STUDY_DIR/releases"
+            ls -1dt * | tail -n +6 | xargs -r rm -rf
+            cd "$APP_DIR"
 
             # 11. Ensure Firewall allows HTTP (80) & HTTPS (443)
             if command -v ufw >/dev/null 2>&1 && $SUDO ufw status | grep -q "Status: active"; then
