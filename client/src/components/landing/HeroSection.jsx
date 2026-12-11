@@ -62,6 +62,20 @@ export default function HeroSection() {
           </a>
         </div>
 
+        <div className="pt-1">
+          <p className="mb-2 text-sm text-slate-700">
+            Already invited to take part in the study? Continue your questionnaire below.
+          </p>
+          <a
+            href="https://dcbtcare.com/dcbt_study/"
+            onClick={() => trackEvent("study_questionnaire_click", { source: "hero_section" })}
+            className="inline-flex w-full sm:w-auto items-center justify-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-6 py-3 text-sm font-semibold text-blue-800 shadow-sm transition-colors hover:bg-blue-100 active:bg-blue-200 sm:text-base"
+          >
+            <span>Continue Your Questionnaire</span>
+            <ArrowRight className="h-4 w-4" />
+          </a>
+        </div>
+
         {/* Reassurance & Trust Badges */}
         <div className="pt-4 flex flex-wrap items-center justify-center gap-y-2.5 gap-x-4 sm:gap-x-6 text-xs sm:text-sm text-slate-600 font-medium">
           <span className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white/90 border border-slate-200/90 text-slate-700 shadow-sm backdrop-blur-sm">
