@@ -37,6 +37,7 @@ const envSchema = z.object({
   GOOGLE_WEBHOOK_MAX_AGE_SECONDS: z.coerce.number().int().positive().default(300),
 
   EMAIL_PROVIDER: z.enum(['smtp', 'gmail_api', 'sendy']).default('smtp'),
+  EMAIL_FALLBACK_PROVIDER: z.enum(['', 'smtp', 'gmail_api', 'sendy']).default(''),
   EMAIL_FROM: z.string().email().default('research-noreply@example.com'),
   EMAIL_FROM_NAME: z.string().min(1).default('MMUST DCBT Research Team'),
   EMAIL_BATCH_SIZE: z.coerce.number().int().min(1).max(200).default(25),
@@ -52,6 +53,7 @@ const envSchema = z.object({
 
   SENDY_API_KEY: z.string().optional().default(''),
   SENDY_API_BASE_URL: z.string().url().default('https://usesendy.com'),
+  SENDY_FROM_EMAIL: z.string().email().optional().or(z.literal('')).default(''),
 
   GMAIL_CLIENT_ID: z.string().optional().default(''),
   GMAIL_CLIENT_SECRET: z.string().optional().default(''),

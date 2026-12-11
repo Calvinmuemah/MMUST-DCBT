@@ -50,7 +50,7 @@ Edit `.env` with production values:
 - `DATABASE_URL=postgresql://most_dcbt_user:<strong-password>@postgres:5432/most_dcbt_portal`
 - `JWT_ACCESS_SECRET=<generated-48-byte-secret>`
 - `GOOGLE_WEBHOOK_SECRET=<generated-32-byte-hex>`
-- Configure `EMAIL_PROVIDER` (`smtp` or `gmail_api`) and credentials.
+- Configure `EMAIL_PROVIDER` (`smtp`, `gmail_api`, or `sendy`) and credentials. Optionally set `EMAIL_FALLBACK_PROVIDER` to another provider to retry a failed send through it.
 - Configure `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD`.
 
 ---

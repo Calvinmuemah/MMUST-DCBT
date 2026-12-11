@@ -31,7 +31,7 @@ export class SendyEmailProvider implements EmailProvider {
         data: {
           type: 'emails',
           attributes: {
-            from: `${env.EMAIL_FROM_NAME} <${env.EMAIL_FROM}>`,
+            from: `${env.EMAIL_FROM_NAME} <${env.SENDY_FROM_EMAIL || env.EMAIL_FROM}>`,
             to: message.to,
             subject: message.subject,
             text: message.text,
