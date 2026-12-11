@@ -51,6 +51,7 @@ export const importCommitRowSchema = z.object({
   phoneNumber: z.string().trim().max(40).optional().nullable(),
   school: z.string().trim().min(1).max(160),
   programme: z.string().trim().min(1).max(160),
+  batchNumber: z.number().int().min(1).optional().nullable(),
   yearOfStudy: z.string().trim().min(1).max(40),
   gender: z.string().trim().max(40).optional().nullable()
 });

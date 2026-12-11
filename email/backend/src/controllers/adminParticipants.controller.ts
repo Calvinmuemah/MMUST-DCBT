@@ -69,7 +69,17 @@ export async function previewParticipantsImportController(
     if (!req.file) {
       throw new BadRequestError('Please upload a CSV or Excel (.xlsx) file');
     }
-    const preview = await previewParticipantImport(req.file.buffer, req.file.originalname);
+    const batchNumberRaw = req.body?.batchNumber;
+    const batchNumber =
+      batchNumberRaw === undefined || batchNumberRaw === '' ? undefined : Number(batchNumberRaw);
+    if (batchNumber !== undefined && (!Number.isInteger(batchNumber) || batchNumber < 1)) {
+      throw new BadRequestError('Select a valid batch or leave the collection unset');
+    }
+    const preview = await previewParticipantImport(
+      req.file.buffer,
+      req.file.originalname,
+      batchNumber
+    );
     res.status(200).json({ success: true, data: preview });
   } catch (err) {
     next(err);

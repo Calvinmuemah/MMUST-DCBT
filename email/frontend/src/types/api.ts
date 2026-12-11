@@ -181,6 +181,7 @@ export interface ImportRowCandidate {
   phoneNumber?: string | null;
   school: string;
   programme: string;
+  batchNumber?: number | null;
   yearOfStudy: string;
   gender?: string | null;
 }
@@ -231,6 +232,7 @@ export interface EmailCampaign {
     school?: string;
     programme?: string;
     yearOfStudy?: string;
+    batchNumber?: number;
     onlyUninvited?: boolean;
     onlyIncomplete?: boolean;
   };

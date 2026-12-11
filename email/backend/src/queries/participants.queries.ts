@@ -289,10 +289,19 @@ export async function findExistingContactsSet(): Promise<{
   studentNumbers: Set<string>;
   emails: Set<string>;
   participantCodes: Set<string>;
+  contactsByStudentNumber: Map<string, { participantId: string; email: string; batchNumber: number | null }>;
+  contactsByEmail: Map<string, { participantId: string; studentNumber: string; batchNumber: number | null }>;
 }> {
   const [contactsRes, codesRes] = await Promise.all([
-    query<{ student_number: string; email: string }>(
-      'SELECT student_number, email FROM participant_contacts'
+    query<{
+      participant_id: string;
+      student_number: string;
+      email: string;
+      batch_number: number | null;
+    }>(
+      `SELECT pc.participant_id, pc.student_number, pc.email, p.batch_number
+       FROM participant_contacts pc
+       JOIN participants p ON p.id = pc.participant_id`
     ),
     query<{ participant_code: string }>('SELECT participant_code FROM participants')
   ]);
@@ -300,7 +309,21 @@ export async function findExistingContactsSet(): Promise<{
   return {
     studentNumbers: new Set(contactsRes.rows.map((r) => r.student_number.trim().toUpperCase())),
     emails: new Set(contactsRes.rows.map((r) => r.email.trim().toLowerCase())),
-    participantCodes: new Set(codesRes.rows.map((r) => r.participant_code))
+    participantCodes: new Set(codesRes.rows.map((r) => r.participant_code)),
+    contactsByStudentNumber: new Map(
+      contactsRes.rows.map((r) => [r.student_number.trim().toUpperCase(), {
+        participantId: r.participant_id,
+        email: r.email.trim().toLowerCase(),
+        batchNumber: r.batch_number
+      }])
+    ),
+    contactsByEmail: new Map(
+      contactsRes.rows.map((r) => [r.email.trim().toLowerCase(), {
+        participantId: r.participant_id,
+        studentNumber: r.student_number.trim().toUpperCase(),
+        batchNumber: r.batch_number
+      }])
+    )
   };
 }
 
@@ -315,20 +338,22 @@ export async function insertParticipantWithContact(
     phoneNumber: string | null;
     school: string;
     programme: string;
+    batchNumber?: number | null;
     yearOfStudy: string;
     gender: string | null;
   }
 ): Promise<string> {
   const partRes = await client.query<{ id: string }>(
     `INSERT INTO participants (
-       participant_code, access_token_hash, school, programme, year_of_study, gender
-     ) VALUES ($1, $2, $3, $4, $5, $6)
+       participant_code, access_token_hash, school, programme, batch_number, year_of_study, gender
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7)
      RETURNING id`,
     [
       input.participantCode,
       input.accessTokenHash,
       input.school.trim(),
       input.programme.trim(),
+      input.batchNumber ?? null,
       input.yearOfStudy.trim(),
       input.gender?.trim() || null
     ]

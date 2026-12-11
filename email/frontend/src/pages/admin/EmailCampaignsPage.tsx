@@ -49,6 +49,7 @@ export function EmailCampaignsPage() {
     school: '',
     programme: '',
     yearOfStudy: '',
+    batchNumber: '',
     onlyUninvited: true,
     onlyIncomplete: false
   });
@@ -96,6 +97,7 @@ export function EmailCampaignsPage() {
             school: createForm.school,
             programme: createForm.programme,
             yearOfStudy: createForm.yearOfStudy,
+            batchNumber: createForm.batchNumber ? Number(createForm.batchNumber) : undefined,
             onlyUninvited: createForm.onlyUninvited,
             onlyIncomplete: createForm.onlyIncomplete
           }
@@ -242,6 +244,9 @@ export function EmailCampaignsPage() {
                       <StatusBadge status={c.status} />
                     </div>
                     <p className="mt-1 text-sm text-slate-600">Subject: {c.subject}</p>
+                    <p className="mt-1 text-xs font-medium text-brand-800">
+                      Collection: {c.target_filter.batchNumber ? `Batch ${c.target_filter.batchNumber}` : 'All batches'}
+                    </p>
                     <p className="mt-1 text-xs text-slate-500">
                       Recipients: {c.total_recipients ?? 0} · Sent: {c.sent_count ?? 0} · Failed:{' '}
                       {c.failed_count ?? 0} · Pending: {c.pending_count ?? 0}
@@ -364,7 +369,7 @@ export function EmailCampaignsPage() {
                   className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs"
                 />
               </div>
-              <div className="grid gap-3 sm:grid-cols-3">
+              <div className="grid gap-3 sm:grid-cols-4">
                 <input
                   value={createForm.school}
                   onChange={(e) => setCreateForm({ ...createForm, school: e.target.value })}
@@ -383,6 +388,19 @@ export function EmailCampaignsPage() {
                   placeholder="Filter Year (optional)"
                   className="rounded-lg border border-slate-300 px-3 py-2 text-xs"
                 />
+                <select
+                  value={createForm.batchNumber}
+                  onChange={(e) => setCreateForm({ ...createForm, batchNumber: e.target.value })}
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+                  aria-label="Filter by participant batch"
+                >
+                  <option value="">All batches</option>
+                  {[1, 2, 3, 4, 5].map((batch) => (
+                    <option key={batch} value={batch}>
+                      Batch {batch}
+                    </option>
+                  ))}
+                </select>
               </div>
               <div className="flex flex-wrap gap-4 text-xs">
                 <label className="flex items-center gap-2">

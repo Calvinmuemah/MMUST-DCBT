@@ -4,6 +4,7 @@ export const targetFilterSchema = z.object({
   school: z.string().trim().max(160).optional().default(''),
   programme: z.string().trim().max(160).optional().default(''),
   yearOfStudy: z.string().trim().max(40).optional().default(''),
+  batchNumber: z.number().int().min(1).optional(),
   onlyUninvited: z.boolean().optional().default(true),
   onlyIncomplete: z.boolean().optional().default(false)
 });

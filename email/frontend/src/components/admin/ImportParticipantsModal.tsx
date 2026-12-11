@@ -15,6 +15,7 @@ export function ImportParticipantsModal({
 }) {
   const { addToast } = useToast();
   const [file, setFile] = useState<File | null>(null);
+  const [batchNumber, setBatchNumber] = useState('');
   const [preview, setPreview] = useState<ImportPreviewResponse | null>(null);
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [committing, setCommitting] = useState(false);
@@ -30,6 +31,7 @@ export function ImportParticipantsModal({
     try {
       const formData = new FormData();
       formData.append('file', file);
+      if (batchNumber) formData.append('batchNumber', batchNumber);
       const data = await apiRequest<ImportPreviewResponse>('/admin/participants/import/preview', {
         method: 'POST',
         body: formData
@@ -47,7 +49,11 @@ export function ImportParticipantsModal({
     setCommitting(true);
     setError(null);
     try {
-      const res = await apiRequest<{ importedCount: number; skippedDuplicates: number }>(
+      const res = await apiRequest<{
+        importedCount: number;
+        skippedDuplicates: number;
+        updatedBatchCount: number;
+      }>(
         '/admin/participants/import',
         {
           method: 'POST',
@@ -56,9 +62,10 @@ export function ImportParticipantsModal({
       );
       addToast(
         'success',
-        `Imported ${res.importedCount} participants (${res.skippedDuplicates} duplicates skipped).`
+        `Imported ${res.importedCount} participants and assigned ${res.updatedBatchCount} existing participants to batches (${res.skippedDuplicates} duplicates skipped).`
       );
       setFile(null);
+      setBatchNumber('');
       setPreview(null);
       onImported();
       onClose();
@@ -76,7 +83,7 @@ export function ImportParticipantsModal({
           <div>
             <h2 className="text-lg font-bold text-slate-900">Import Sampled Participants</h2>
             <p className="text-xs text-slate-500">
-              Upload CSV or Excel (.xlsx). This also accepts the sampled batch workbook columns (Username, Full Name, Registration Number, School, Current Year of Study, and Phone Number). Missing programme or year values are recorded as “Not provided”; other columns such as Batch_No are ignored.
+              Upload CSV or Excel (.xlsx). The workbook’s Batch_No column is ignored; choose a batch here to group every row from this file for campaign targeting. Re-uploading a matching file assigns the selected batch to already imported participants. Missing programme or year values are recorded as “Not provided”.
             </p>
           </div>
           <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-600">
@@ -91,7 +98,7 @@ export function ImportParticipantsModal({
             </div>
           )}
 
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+          <div className="grid gap-3 sm:grid-cols-[1fr_220px_auto] sm:items-end">
             <input
               type="file"
               accept=".csv,.xlsx"
@@ -101,6 +108,24 @@ export function ImportParticipantsModal({
               }}
               className="block w-full text-sm text-slate-600 file:mr-4 file:rounded-lg file:border-0 file:bg-brand-50 file:px-4 file:py-2 file:text-sm file:font-semibold file:text-brand-800 hover:file:bg-brand-100"
             />
+            <label className="block text-xs font-medium text-slate-700">
+              Batch / Collection
+              <select
+                value={batchNumber}
+                onChange={(e) => {
+                  setBatchNumber(e.target.value);
+                  setPreview(null);
+                }}
+                className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+              >
+                <option value="">No collection</option>
+                {[1, 2, 3, 4, 5].map((batch) => (
+                  <option key={batch} value={batch}>
+                    Batch {batch}
+                  </option>
+                ))}
+              </select>
+            </label>
             <button
               type="submit"
               disabled={!file || loadingPreview}
@@ -205,7 +230,7 @@ export function ImportParticipantsModal({
               >
                 {committing
                   ? 'Importing...'
-                  : `Confirm Import (${preview.validRows.length} Valid Records)`}
+                  : `Import / Assign Batch (${preview.validRows.length})`}
               </button>
             </div>
           </div>

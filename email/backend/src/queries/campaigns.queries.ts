@@ -154,6 +154,10 @@ export async function enqueueCampaignRecipients(
     params.push(filter.yearOfStudy);
     conditions.push(`p.year_of_study = $${params.length}`);
   }
+  if (filter.batchNumber) {
+    params.push(filter.batchNumber);
+    conditions.push(`p.batch_number = $${params.length}`);
+  }
   if (filter.onlyUninvited) {
     conditions.push(
       `NOT EXISTS (SELECT 1 FROM email_logs prev WHERE prev.participant_id = p.id AND prev.status = 'sent')`

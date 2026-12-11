@@ -189,7 +189,8 @@ function mapRawRowToCandidate(raw: Record<string, string>): Record<string, strin
 
 export async function previewParticipantImport(
   buffer: Buffer,
-  filename: string
+  filename: string,
+  batchNumber?: number
 ): Promise<ImportPreviewResult> {
   const rawRows = await extractRawRowsFromBuffer(buffer, filename);
   if (rawRows.length === 0) {
@@ -221,24 +222,6 @@ export async function previewParticipantImport(
     const normStudent = row.studentNumber.trim().toUpperCase();
     const normEmail = row.email.trim().toLowerCase();
 
-    if (existing.studentNumbers.has(normStudent)) {
-      duplicateRows.push({
-        rowNumber: item.rowNumber,
-        rawData: item.raw,
-        reason: `Student number ${normStudent} already exists in database`
-      });
-      continue;
-    }
-
-    if (existing.emails.has(normEmail)) {
-      duplicateRows.push({
-        rowNumber: item.rowNumber,
-        rawData: item.raw,
-        reason: `Email ${normEmail} already exists in database`
-      });
-      continue;
-    }
-
     if (seenStudentNumbers.has(normStudent)) {
       duplicateRows.push({
         rowNumber: item.rowNumber,
@@ -257,6 +240,31 @@ export async function previewParticipantImport(
       continue;
     }
 
+    const existingByStudentNumber = existing.contactsByStudentNumber.get(normStudent);
+    const existingByEmail = existing.contactsByEmail.get(normEmail);
+
+    if (
+      existingByStudentNumber &&
+      existingByStudentNumber.email === normEmail &&
+      batchNumber !== undefined
+    ) {
+      seenStudentNumbers.add(normStudent);
+      seenEmails.add(normEmail);
+      validRows.push({ ...row, studentNumber: normStudent, email: normEmail, batchNumber });
+      continue;
+    }
+
+    if (existingByStudentNumber || existingByEmail) {
+      duplicateRows.push({
+        rowNumber: item.rowNumber,
+        rawData: item.raw,
+        reason: existingByStudentNumber
+          ? `Student number ${normStudent} already exists with a different email address`
+          : `Email ${normEmail} already belongs to a different participant`
+      });
+      continue;
+    }
+
     seenStudentNumbers.add(normStudent);
     seenEmails.add(normEmail);
 
@@ -267,6 +275,7 @@ export async function previewParticipantImport(
       phoneNumber: row.phoneNumber?.trim() || null,
       school: row.school.trim(),
       programme: row.programme.trim(),
+      batchNumber: batchNumber ?? null,
       yearOfStudy: row.yearOfStudy.trim(),
       gender: row.gender?.trim() || null
     });
@@ -290,17 +299,33 @@ export async function commitParticipantImport(
   rows: ImportCommitRow[],
   adminId: string,
   ipAddress?: string
-): Promise<{ importedCount: number; skippedDuplicates: number }> {
+): Promise<{ importedCount: number; skippedDuplicates: number; updatedBatchCount: number }> {
   const existing = await findExistingContactsSet();
   const usedCodes = new Set(existing.participantCodes);
 
   let importedCount = 0;
   let skippedDuplicates = 0;
+  let updatedBatchCount = 0;
 
   await withTransaction(async (client) => {
     for (const row of rows) {
       const normStudent = row.studentNumber.trim().toUpperCase();
       const normEmail = row.email.trim().toLowerCase();
+
+      const existingByStudentNumber = existing.contactsByStudentNumber.get(normStudent);
+      if (
+        existingByStudentNumber &&
+        existingByStudentNumber.email === normEmail &&
+        row.batchNumber !== undefined &&
+        row.batchNumber !== null
+      ) {
+        await client.query(
+          'UPDATE participants SET batch_number = $2, updated_at = NOW() WHERE id = $1',
+          [existingByStudentNumber.participantId, row.batchNumber]
+        );
+        updatedBatchCount += 1;
+        continue;
+      }
 
       if (existing.studentNumbers.has(normStudent) || existing.emails.has(normEmail)) {
         skippedDuplicates += 1;
@@ -325,6 +350,7 @@ export async function commitParticipantImport(
         phoneNumber: row.phoneNumber ?? null,
         school: row.school,
         programme: row.programme,
+        batchNumber: row.batchNumber ?? null,
         yearOfStudy: row.yearOfStudy,
         gender: row.gender ?? null
       });
@@ -342,7 +368,8 @@ export async function commitParticipantImport(
         metadata: {
           requestedCount: rows.length,
           importedCount,
-          skippedDuplicates
+          skippedDuplicates,
+          updatedBatchCount
         },
         ipAddress: ipAddress ?? null
       },
@@ -350,5 +377,5 @@ export async function commitParticipantImport(
     );
   });
 
-  return { importedCount, skippedDuplicates };
+  return { importedCount, skippedDuplicates, updatedBatchCount };
 }

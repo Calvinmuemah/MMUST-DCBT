@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS participants (
   access_token_hash TEXT NOT NULL UNIQUE,
   school TEXT NOT NULL,
   programme TEXT NOT NULL,
+  batch_number INTEGER,
   year_of_study TEXT NOT NULL,
   gender TEXT,
   consent_status TEXT NOT NULL DEFAULT 'pending'
@@ -42,7 +43,9 @@ CREATE TABLE IF NOT EXISTS participants (
   withdrawal_reason TEXT,
   is_active BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  CONSTRAINT participants_batch_number_positive
+    CHECK (batch_number IS NULL OR batch_number > 0)
 );
 
 CREATE TABLE IF NOT EXISTS participant_contacts (
