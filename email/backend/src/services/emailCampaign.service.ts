@@ -243,7 +243,8 @@ async function dispatchSingleLogItem(
       to: item.recipient,
       subject: rendered.subject,
       text: rendered.text,
-      html: rendered.html
+      html: rendered.html,
+      idempotencyKey: `campaign-email-${item.id}`
     });
     await markEmailLogSent(item.id, res.messageId);
     return true;
