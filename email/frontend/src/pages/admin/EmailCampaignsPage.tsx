@@ -2,12 +2,14 @@ import React, { useEffect, useState } from 'react';
 import {
   Eye,
   Mail,
+  Pencil,
   Pause,
   Play,
   Plus,
   RefreshCw,
   RotateCcw,
   Send,
+  Trash2,
   X
 } from 'lucide-react';
 import { LoadingSpinner } from '../../components/common/LoadingSpinner';
@@ -16,7 +18,12 @@ import { StatusBadge } from '../../components/common/StatusBadge';
 import { useToast } from '../../components/common/ToastContext';
 import { AdminLayout } from '../../components/layouts/AdminLayout';
 import { apiRequest } from '../../lib/apiClient';
-import type { EmailCampaign, EmailLogItem, EmailProviderStatus } from '../../types/api';
+import type {
+  EmailCampaign,
+  EmailLogItem,
+  EmailProviderStatus,
+  ParticipantCollection
+} from '../../types/api';
 
 const DEFAULT_TEMPLATE = `Dear {{full_name}},
 
@@ -37,11 +44,13 @@ MMUST DCBT Research Team`;
 export function EmailCampaignsPage() {
   const { addToast } = useToast();
   const [campaigns, setCampaigns] = useState<EmailCampaign[]>([]);
+  const [collections, setCollections] = useState<ParticipantCollection[]>([]);
   const [providerStatus, setProviderStatus] = useState<EmailProviderStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const [showCreate, setShowCreate] = useState(false);
+  const [editingCampaignId, setEditingCampaignId] = useState<string | null>(null);
   const [createForm, setCreateForm] = useState({
     name: '',
     subject: 'Invitation to Participate — MMUST DCBT Research Study',
@@ -54,6 +63,10 @@ export function EmailCampaignsPage() {
     onlyIncomplete: false
   });
   const [creating, setCreating] = useState(false);
+  const [startTargetCampaign, setStartTargetCampaign] = useState<EmailCampaign | null>(null);
+  const [selectedBatchNumbers, setSelectedBatchNumbers] = useState<number[]>([]);
+  const [sendToAllCollections, setSendToAllCollections] = useState(false);
+  const [startingCampaign, setStartingCampaign] = useState(false);
 
   const [previewData, setPreviewData] = useState<{ subject: string; html: string } | null>(null);
   const [testTargetCampaignId, setTestTargetCampaignId] = useState<string | null>(null);
@@ -69,9 +82,11 @@ export function EmailCampaignsPage() {
       const res = await apiRequest<{
         campaigns: EmailCampaign[];
         providerStatus: EmailProviderStatus;
+        collections?: ParticipantCollection[];
       }>('/admin/email-campaigns');
       setCampaigns(res.campaigns);
       setProviderStatus(res.providerStatus);
+      setCollections(res.collections ?? []);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load email campaigns');
     } finally {
@@ -83,12 +98,16 @@ export function EmailCampaignsPage() {
     void loadCampaigns();
   }, []);
 
-  const handleCreate = async (e: React.FormEvent) => {
+  const handleSaveCampaign = async (e: React.FormEvent) => {
     e.preventDefault();
     setCreating(true);
     try {
-      await apiRequest('/admin/email-campaigns', {
-        method: 'POST',
+      await apiRequest(
+        editingCampaignId
+          ? `/admin/email-campaigns/${editingCampaignId}`
+          : '/admin/email-campaigns',
+        {
+        method: editingCampaignId ? 'PATCH' : 'POST',
         body: JSON.stringify({
           name: createForm.name,
           subject: createForm.subject,
@@ -103,8 +122,9 @@ export function EmailCampaignsPage() {
           }
         })
       });
-      addToast('success', 'Email campaign created.');
+      addToast('success', editingCampaignId ? 'Email campaign updated.' : 'Email campaign created.');
       setShowCreate(false);
+      setEditingCampaignId(null);
       setCreateForm({ ...createForm, name: '' });
       void loadCampaigns();
     } catch (err) {
@@ -114,9 +134,65 @@ export function EmailCampaignsPage() {
     }
   };
 
+  const openEditCampaign = (campaign: EmailCampaign) => {
+    setEditingCampaignId(campaign.id);
+    setCreateForm({
+      name: campaign.name,
+      subject: campaign.subject,
+      bodyTemplate: campaign.body_template,
+      school: campaign.target_filter.school ?? '',
+      programme: campaign.target_filter.programme ?? '',
+      yearOfStudy: campaign.target_filter.yearOfStudy ?? '',
+      batchNumber: String(campaign.target_filter.batchNumber ?? ''),
+      onlyUninvited: campaign.target_filter.onlyUninvited ?? true,
+      onlyIncomplete: campaign.target_filter.onlyIncomplete ?? false
+    });
+    setShowCreate(true);
+  };
+
+  const handleDeleteCampaign = async (campaign: EmailCampaign) => {
+    if (!window.confirm(`Delete draft campaign “${campaign.name}”?`)) return;
+    try {
+      await apiRequest(`/admin/email-campaigns/${campaign.id}`, { method: 'DELETE' });
+      addToast('success', 'Draft campaign deleted.');
+      void loadCampaigns();
+    } catch (err) {
+      addToast('error', err instanceof Error ? err.message : 'Failed to delete campaign');
+    }
+  };
+
+  const openStartCampaign = (campaign: EmailCampaign) => {
+    const existingBatches = campaign.target_filter.batchNumbers ??
+      (campaign.target_filter.batchNumber ? [campaign.target_filter.batchNumber] : []);
+    setSelectedBatchNumbers(existingBatches);
+    setSendToAllCollections(false);
+    setStartTargetCampaign(campaign);
+  };
+
+  const handleStartCampaign = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!startTargetCampaign) return;
+    setStartingCampaign(true);
+    try {
+      await apiRequest(`/admin/email-campaigns/${startTargetCampaign.id}/start`, {
+        method: 'POST',
+        body: JSON.stringify(sendToAllCollections
+          ? { allCollections: true }
+          : { batchNumbers: selectedBatchNumbers })
+      });
+      addToast('success', 'Campaign started.');
+      setStartTargetCampaign(null);
+      void loadCampaigns();
+    } catch (err) {
+      addToast('error', err instanceof Error ? err.message : 'Campaign could not be started');
+    } finally {
+      setStartingCampaign(false);
+    }
+  };
+
   const handleAction = async (
     id: string,
-    action: 'start' | 'pause' | 'resume' | 'retry-failed'
+    action: 'pause' | 'resume' | 'retry-failed'
   ) => {
     try {
       await apiRequest(`/admin/email-campaigns/${id}/${action}`, { method: 'POST' });
@@ -190,7 +266,21 @@ export function EmailCampaignsPage() {
             </button>
             <button
               type="button"
-              onClick={() => setShowCreate(true)}
+              onClick={() => {
+                setEditingCampaignId(null);
+                setCreateForm({
+                  name: '',
+                  subject: 'Invitation to Participate — MMUST DCBT Research Study',
+                  bodyTemplate: DEFAULT_TEMPLATE,
+                  school: '',
+                  programme: '',
+                  yearOfStudy: '',
+                  batchNumber: '',
+                  onlyUninvited: true,
+                  onlyIncomplete: false
+                });
+                setShowCreate(true);
+              }}
               className="inline-flex items-center gap-2 rounded-lg bg-brand-700 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-800"
             >
               <Plus className="h-4 w-4" />
@@ -235,17 +325,26 @@ export function EmailCampaignsPage() {
           />
         ) : (
           <div className="space-y-4">
-            {campaigns.map((c) => (
+            {campaigns.map((c, index) => (
               <div key={c.id} className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <div>
                     <div className="flex items-center gap-2.5">
+                      <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-600">
+                        Campaign {index + 1}
+                      </span>
                       <h2 className="text-base font-bold text-slate-900">{c.name}</h2>
                       <StatusBadge status={c.status} />
                     </div>
                     <p className="mt-1 text-sm text-slate-600">Subject: {c.subject}</p>
                     <p className="mt-1 text-xs font-medium text-brand-800">
-                      Collection: {c.target_filter.batchNumber ? `Batch ${c.target_filter.batchNumber}` : 'All batches'}
+                      Collection: {c.target_filter.batchNumbers?.length
+                        ? c.target_filter.batchNumbers.map((batch) => `Batch ${batch}`).join(', ')
+                        : c.target_filter.batchNumber
+                          ? `Batch ${c.target_filter.batchNumber}`
+                          : c.status === 'draft'
+                            ? 'Choose when starting'
+                            : 'All collections'}
                     </p>
                     <p className="mt-1 text-xs text-slate-500">
                       Recipients: {c.total_recipients ?? 0} · Sent: {c.sent_count ?? 0} · Failed:{' '}
@@ -262,6 +361,26 @@ export function EmailCampaignsPage() {
                       <Eye className="h-3.5 w-3.5" />
                       Preview
                     </button>
+                    {c.status === 'draft' && (c.total_recipients ?? 0) === 0 && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => openEditCampaign(c)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteCampaign(c)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          Delete
+                        </button>
+                      </>
+                    )}
                     <button
                       type="button"
                       onClick={() => setTestTargetCampaignId(c.id)}
@@ -273,7 +392,7 @@ export function EmailCampaignsPage() {
                     {c.status === 'draft' && (
                       <button
                         type="button"
-                        onClick={() => void handleAction(c.id, 'start')}
+                        onClick={() => openStartCampaign(c)}
                         className="inline-flex items-center gap-1 rounded-lg bg-brand-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand-800"
                       >
                         <Play className="h-3.5 w-3.5" />
@@ -331,12 +450,14 @@ export function EmailCampaignsPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
           <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-6 shadow-xl">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-              <h2 className="text-lg font-bold text-slate-900">Create Invitation Campaign</h2>
-              <button type="button" onClick={() => setShowCreate(false)}>
+              <h2 className="text-lg font-bold text-slate-900">
+                {editingCampaignId ? 'Edit Invitation Campaign' : 'Create Invitation Campaign'}
+              </h2>
+              <button type="button" onClick={() => { setShowCreate(false); setEditingCampaignId(null); }}>
                 <X className="h-5 w-5 text-slate-400" />
               </button>
             </div>
-            <form onSubmit={(e) => void handleCreate(e)} className="mt-4 space-y-4 text-sm">
+            <form onSubmit={(e) => void handleSaveCampaign(e)} className="mt-4 space-y-4 text-sm">
               <div>
                 <label className="block text-xs font-medium text-slate-700">Campaign Name</label>
                 <input
@@ -395,9 +516,9 @@ export function EmailCampaignsPage() {
                   aria-label="Filter by participant batch"
                 >
                   <option value="">All batches</option>
-                  {[1, 2, 3, 4, 5].map((batch) => (
-                    <option key={batch} value={batch}>
-                      Batch {batch}
+                  {collections.map((collection) => (
+                    <option key={collection.batch_number} value={collection.batch_number}>
+                      Batch {collection.batch_number}
                     </option>
                   ))}
                 </select>
@@ -427,7 +548,7 @@ export function EmailCampaignsPage() {
               <div className="flex justify-end gap-2 pt-3">
                 <button
                   type="button"
-                  onClick={() => setShowCreate(false)}
+                  onClick={() => { setShowCreate(false); setEditingCampaignId(null); }}
                   className="rounded-lg border border-slate-300 px-4 py-2 text-sm"
                 >
                   Cancel
@@ -437,7 +558,85 @@ export function EmailCampaignsPage() {
                   disabled={creating}
                   className="rounded-lg bg-brand-700 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-800 disabled:opacity-50"
                 >
-                  {creating ? 'Creating...' : 'Create Campaign'}
+                  {creating ? 'Saving...' : editingCampaignId ? 'Save Changes' : 'Create Campaign'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Choose participant collections before sending */}
+      {startTargetCampaign && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl">
+            <div className="flex items-start justify-between gap-4 border-b border-slate-200 pb-3">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">Choose collections to email</h2>
+                <p className="mt-1 text-sm text-slate-600">{startTargetCampaign.name}</p>
+              </div>
+              <button type="button" onClick={() => setStartTargetCampaign(null)} aria-label="Close">
+                <X className="h-5 w-5 text-slate-400" />
+              </button>
+            </div>
+            <form onSubmit={(e) => void handleStartCampaign(e)} className="mt-4 space-y-4">
+              <p className="text-sm text-slate-600">
+                Select one or more batches for this send. Other campaign filters will still apply.
+              </p>
+              <label className="flex items-start gap-3 rounded-lg border border-slate-200 p-3 text-sm">
+                <input
+                  type="checkbox"
+                  checked={sendToAllCollections}
+                  onChange={(e) => {
+                    setSendToAllCollections(e.target.checked);
+                    if (e.target.checked) setSelectedBatchNumbers([]);
+                  }}
+                  className="mt-0.5"
+                />
+                <span>
+                  <span className="block font-semibold text-slate-800">All collections</span>
+                  <span className="text-xs text-slate-500">Includes participants without a batch assignment.</span>
+                </span>
+              </label>
+              {!sendToAllCollections && (
+                <div className="max-h-56 space-y-2 overflow-y-auto rounded-lg border border-slate-200 p-3">
+                  {collections.length === 0 ? (
+                    <p className="text-sm text-slate-500">No numbered collections are available.</p>
+                  ) : collections.map((collection) => (
+                    <label key={collection.batch_number} className="flex items-center justify-between gap-3 py-1 text-sm">
+                      <span className="flex items-center gap-3">
+                        <input
+                          type="checkbox"
+                          checked={selectedBatchNumbers.includes(collection.batch_number)}
+                          onChange={(e) => {
+                            setSendToAllCollections(false);
+                            setSelectedBatchNumbers((current) => e.target.checked
+                              ? [...current, collection.batch_number].sort((a, b) => a - b)
+                              : current.filter((batch) => batch !== collection.batch_number))
+                          }}
+                        />
+                        Batch {collection.batch_number}
+                      </span>
+                      <span className="text-xs text-slate-500">{collection.participant_count} participants</span>
+                    </label>
+                  ))}
+                </div>
+              )}
+              <div className="flex justify-end gap-2 border-t border-slate-100 pt-3">
+                <button
+                  type="button"
+                  onClick={() => setStartTargetCampaign(null)}
+                  className="rounded-lg border border-slate-300 px-4 py-2 text-sm"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={startingCampaign || (!sendToAllCollections && selectedBatchNumbers.length === 0)}
+                  className="inline-flex items-center gap-2 rounded-lg bg-brand-700 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-800 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <Play className="h-4 w-4" />
+                  {startingCampaign ? 'Starting...' : 'Start Sending'}
                 </button>
               </div>
             </form>

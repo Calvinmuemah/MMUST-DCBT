@@ -233,6 +233,7 @@ export interface EmailCampaign {
     programme?: string;
     yearOfStudy?: string;
     batchNumber?: number;
+    batchNumbers?: number[];
     onlyUninvited?: boolean;
     onlyIncomplete?: boolean;
   };
@@ -244,6 +245,11 @@ export interface EmailCampaign {
   sent_count?: number;
   failed_count?: number;
   pending_count?: number;
+}
+
+export interface ParticipantCollection {
+  batch_number: number;
+  participant_count: number;
 }
 
 export interface EmailProviderStatus {

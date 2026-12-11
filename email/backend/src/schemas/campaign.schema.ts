@@ -5,6 +5,7 @@ export const targetFilterSchema = z.object({
   programme: z.string().trim().max(160).optional().default(''),
   yearOfStudy: z.string().trim().max(40).optional().default(''),
   batchNumber: z.number().int().min(1).optional(),
+  batchNumbers: z.array(z.number().int().min(1)).optional(),
   onlyUninvited: z.boolean().optional().default(true),
   onlyIncomplete: z.boolean().optional().default(false)
 });
@@ -15,6 +16,13 @@ export const createCampaignSchema = z.object({
   bodyTemplate: z.string().trim().min(20).max(10000),
   targetFilter: targetFilterSchema.optional().default({})
 });
+
+export const updateCampaignSchema = createCampaignSchema;
+
+export const startCampaignSchema = z.object({
+  batchNumbers: z.array(z.number().int().min(1)).optional(),
+  allCollections: z.boolean().optional()
+}).optional().default({});
 
 export const campaignIdParamSchema = z.object({
   id: z.string().uuid('Invalid campaign ID')
@@ -32,4 +40,5 @@ export const campaignLogsQuerySchema = z.object({
 
 export type TargetFilterInput = z.infer<typeof targetFilterSchema>;
 export type CreateCampaignInput = z.infer<typeof createCampaignSchema>;
+export type StartCampaignInput = z.infer<typeof startCampaignSchema>;
 export type CampaignLogsQuery = z.infer<typeof campaignLogsQuerySchema>;

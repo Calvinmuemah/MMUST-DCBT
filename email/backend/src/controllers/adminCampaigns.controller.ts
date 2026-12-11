@@ -1,9 +1,16 @@
 import { NextFunction, Request, Response } from 'express';
 import { getRouteParam } from '../middleware/validate.js';
-import type { CampaignLogsQuery, CreateCampaignInput } from '../schemas/campaign.schema.js';
+import type {
+  CampaignLogsQuery,
+  CreateCampaignInput,
+  StartCampaignInput
+} from '../schemas/campaign.schema.js';
 import {
   createEmailCampaign,
+  deleteEmailCampaign,
+  editEmailCampaign,
   getAllCampaigns,
+  getParticipantCollections,
   getCampaignLogs,
   pauseCampaign,
   previewCampaignEmail,
@@ -24,7 +31,39 @@ export async function listCampaignsController(
       getAllCampaigns(),
       verifyEmailProviderStatus()
     ]);
-    res.status(200).json({ success: true, data: { campaigns, providerStatus } });
+    const collections = await getParticipantCollections();
+    res.status(200).json({ success: true, data: { campaigns, providerStatus, collections } });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function updateCampaignController(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const campaign = await editEmailCampaign(
+      getRouteParam(req, 'id'),
+      req.body as CreateCampaignInput,
+      req.admin!.id,
+      req.ip
+    );
+    res.status(200).json({ success: true, data: campaign });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function deleteCampaignController(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    await deleteEmailCampaign(getRouteParam(req, 'id'), req.admin!.id, req.ip);
+    res.status(200).json({ success: true, data: { deleted: true } });
   } catch (err) {
     next(err);
   }
@@ -82,7 +121,12 @@ export async function startCampaignController(
   next: NextFunction
 ): Promise<void> {
   try {
-    const result = await startCampaign(getRouteParam(req, 'id'), req.admin!.id, req.ip);
+    const result = await startCampaign(
+      getRouteParam(req, 'id'),
+      req.admin!.id,
+      req.ip,
+      (req.body ?? {}) as StartCampaignInput
+    );
     res.status(200).json({ success: true, data: result });
   } catch (err) {
     next(err);

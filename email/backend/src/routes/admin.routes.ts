@@ -2,6 +2,7 @@ import { Router } from 'express';
 import multer from 'multer';
 import {
   createCampaignController,
+  deleteCampaignController,
   getCampaignLogsController,
   listCampaignsController,
   pauseCampaignController,
@@ -9,6 +10,7 @@ import {
   resumeCampaignController,
   retryCampaignController,
   startCampaignController,
+  updateCampaignController,
   testCampaignController
 } from '../controllers/adminCampaigns.controller.js';
 import { getAdminDashboardController } from '../controllers/adminDashboard.controller.js';
@@ -49,6 +51,8 @@ import {
   campaignIdParamSchema,
   campaignLogsQuerySchema,
   createCampaignSchema,
+  startCampaignSchema,
+  updateCampaignSchema,
   testEmailSchema
 } from '../schemas/campaign.schema.js';
 import {
@@ -166,6 +170,19 @@ export function createAdminRouter(): Router {
     validateBody(createCampaignSchema),
     createCampaignController
   );
+  router.patch(
+    '/email-campaigns/:id',
+    requireRole('super_admin', 'research_admin'),
+    validateParams(campaignIdParamSchema),
+    validateBody(updateCampaignSchema),
+    updateCampaignController
+  );
+  router.delete(
+    '/email-campaigns/:id',
+    requireRole('super_admin', 'research_admin'),
+    validateParams(campaignIdParamSchema),
+    deleteCampaignController
+  );
   router.get(
     '/email-campaigns/:id/preview',
     requireRole('super_admin', 'research_admin'),
@@ -183,6 +200,7 @@ export function createAdminRouter(): Router {
     '/email-campaigns/:id/start',
     requireRole('super_admin', 'research_admin'),
     validateParams(campaignIdParamSchema),
+    validateBody(startCampaignSchema),
     startCampaignController
   );
   router.post(

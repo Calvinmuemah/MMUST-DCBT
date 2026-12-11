@@ -7,18 +7,22 @@ import {
 } from '../integrations/email/templates.js';
 import {
   countSentEmailsLast24Hours,
+  deleteUnusedDraftCampaign,
   EmailCampaignRow,
   EmailLogItemRow,
   enqueueCampaignRecipients,
   fetchPendingCampaignBatch,
   findCampaignById,
   insertCampaign,
+  listParticipantCollections,
   insertSingleEmailLog,
   listCampaignLogs,
   listCampaigns,
   markEmailLogFailure,
   markEmailLogSent,
   resetFailedLogsForRetry,
+  updateCampaignTargetFilter,
+  updateDraftCampaign,
   updateCampaignStatus
 } from '../queries/campaigns.queries.js';
 import {
@@ -26,7 +30,11 @@ import {
   rotateParticipantTokenHash
 } from '../queries/participants.queries.js';
 import { getPortalSettingsRow } from '../queries/settings.queries.js';
-import type { CampaignLogsQuery, CreateCampaignInput } from '../schemas/campaign.schema.js';
+import type {
+  CampaignLogsQuery,
+  CreateCampaignInput,
+  StartCampaignInput
+} from '../schemas/campaign.schema.js';
 import { generateAccessToken, hashAccessToken } from '../utils/crypto.js';
 import { AppError, BadRequestError, ConflictError, NotFoundError } from '../utils/errors.js';
 import { logger } from '../utils/logger.js';
@@ -40,6 +48,10 @@ function sleep(ms: number): Promise<void> {
 
 export async function getAllCampaigns(): Promise<EmailCampaignRow[]> {
   return listCampaigns();
+}
+
+export async function getParticipantCollections() {
+  return listParticipantCollections();
 }
 
 export async function createEmailCampaign(
@@ -65,6 +77,58 @@ export async function createEmailCampaign(
   });
 
   return created;
+}
+
+export async function editEmailCampaign(
+  campaignId: string,
+  input: CreateCampaignInput,
+  adminId: string,
+  ipAddress?: string
+): Promise<EmailCampaignRow> {
+  const campaign = await findCampaignById(campaignId);
+  if (!campaign) throw new NotFoundError('Email campaign not found');
+  if (campaign.status !== 'draft' || (campaign.total_recipients ?? 0) > 0) {
+    throw new ConflictError('Only unsent draft campaigns can be edited');
+  }
+  const updated = await updateDraftCampaign(campaignId, {
+    name: input.name,
+    subject: input.subject,
+    bodyTemplate: input.bodyTemplate,
+    targetFilter: input.targetFilter
+  });
+  if (!updated) throw new ConflictError('This campaign can no longer be edited');
+  await recordAudit({
+    adminId,
+    action: 'EMAIL_CAMPAIGN_UPDATED',
+    entityType: 'email_campaign',
+    entityId: campaignId,
+    metadata: { name: input.name, targetFilter: input.targetFilter },
+    ipAddress: ipAddress ?? null
+  });
+  return updated;
+}
+
+export async function deleteEmailCampaign(
+  campaignId: string,
+  adminId: string,
+  ipAddress?: string
+): Promise<void> {
+  const campaign = await findCampaignById(campaignId);
+  if (!campaign) throw new NotFoundError('Email campaign not found');
+  if (campaign.status !== 'draft' || (campaign.total_recipients ?? 0) > 0) {
+    throw new ConflictError('Only unsent draft campaigns can be deleted');
+  }
+  if (!(await deleteUnusedDraftCampaign(campaignId))) {
+    throw new ConflictError('This campaign can no longer be deleted');
+  }
+  await recordAudit({
+    adminId,
+    action: 'EMAIL_CAMPAIGN_DELETED',
+    entityType: 'email_campaign',
+    entityId: campaignId,
+    metadata: { name: campaign.name },
+    ipAddress: ipAddress ?? null
+  });
 }
 
 export async function previewCampaignEmail(campaignId: string) {
@@ -313,7 +377,8 @@ function scheduleBackgroundWorker(campaignId: string): void {
 export async function startCampaign(
   campaignId: string,
   adminId: string,
-  ipAddress?: string
+  ipAddress?: string,
+  selection: StartCampaignInput = {}
 ) {
   const campaign = await findCampaignById(campaignId);
   if (!campaign) {
@@ -326,7 +391,25 @@ export async function startCampaign(
     throw new ConflictError('Completed campaigns cannot be restarted');
   }
 
-  const enqueuedCount = await enqueueCampaignRecipients(campaignId, campaign.target_filter);
+  let targetFilter = campaign.target_filter;
+  if (selection.allCollections) {
+    targetFilter = { ...targetFilter };
+    delete targetFilter.batchNumber;
+    delete targetFilter.batchNumbers;
+  } else if (selection.batchNumbers !== undefined) {
+    const batchNumbers = [...new Set(selection.batchNumbers)];
+    if (batchNumbers.length === 0) {
+      throw new BadRequestError('Choose at least one collection or select all collections');
+    }
+    targetFilter = { ...targetFilter, batchNumbers };
+    delete targetFilter.batchNumber;
+  }
+
+  if (targetFilter !== campaign.target_filter) {
+    await updateCampaignTargetFilter(campaignId, targetFilter);
+  }
+
+  const enqueuedCount = await enqueueCampaignRecipients(campaignId, targetFilter);
   const existingCount = campaign.total_recipients ?? 0;
 
   if (enqueuedCount === 0 && existingCount === 0) {
@@ -340,7 +423,7 @@ export async function startCampaign(
     action: 'EMAIL_CAMPAIGN_STARTED',
     entityType: 'email_campaign',
     entityId: campaignId,
-    metadata: { enqueuedCount },
+    metadata: { enqueuedCount, targetFilter },
     ipAddress: ipAddress ?? null
   });
 

@@ -38,6 +38,27 @@ export interface EmailLogItemRow {
   updated_at: Date;
 }
 
+export interface ParticipantCollectionRow {
+  batch_number: number;
+  participant_count: number;
+}
+
+export async function listParticipantCollections(): Promise<ParticipantCollectionRow[]> {
+  const res = await query<ParticipantCollectionRow>(
+    `SELECT p.batch_number, COUNT(DISTINCT p.id)::int AS participant_count
+     FROM participants p
+     JOIN participant_contacts pc ON pc.participant_id = p.id
+     WHERE p.batch_number IS NOT NULL
+       AND p.is_active = TRUE
+       AND p.consent_status <> 'withdrawn'
+       AND pc.email IS NOT NULL
+       AND pc.email <> ''
+     GROUP BY p.batch_number
+     ORDER BY p.batch_number ASC`
+  );
+  return res.rows;
+}
+
 export async function listCampaigns(): Promise<EmailCampaignRow[]> {
   const res = await query<EmailCampaignRow>(
     `SELECT
@@ -107,6 +128,43 @@ export async function insertCampaign(input: {
   return res.rows[0]!;
 }
 
+export async function updateDraftCampaign(
+  campaignId: string,
+  input: { name: string; subject: string; bodyTemplate: string; targetFilter: TargetFilterInput }
+): Promise<EmailCampaignRow | null> {
+  const res = await query<EmailCampaignRow>(
+    `UPDATE email_campaigns c
+     SET name = $2, subject = $3, body_template = $4,
+         target_filter = $5::jsonb, updated_at = NOW()
+     WHERE c.id = $1 AND c.status = 'draft'
+       AND NOT EXISTS (SELECT 1 FROM email_logs el WHERE el.campaign_id = c.id)
+     RETURNING c.*`,
+    [campaignId, input.name, input.subject, input.bodyTemplate, JSON.stringify(input.targetFilter)]
+  );
+  return res.rows[0] ?? null;
+}
+
+export async function deleteUnusedDraftCampaign(campaignId: string): Promise<boolean> {
+  const res = await query(
+    `DELETE FROM email_campaigns c
+     WHERE c.id = $1 AND c.status = 'draft'
+       AND NOT EXISTS (SELECT 1 FROM email_logs el WHERE el.campaign_id = c.id)`,
+    [campaignId]
+  );
+  return (res.rowCount ?? 0) > 0;
+}
+
+export async function updateCampaignTargetFilter(
+  campaignId: string,
+  targetFilter: TargetFilterInput
+): Promise<void> {
+  await query(
+    `UPDATE email_campaigns SET target_filter = $2::jsonb, updated_at = NOW()
+     WHERE id = $1`,
+    [campaignId, JSON.stringify(targetFilter)]
+  );
+}
+
 export async function updateCampaignStatus(
   campaignId: string,
   status: EmailCampaignRow['status'],
@@ -157,6 +215,10 @@ export async function enqueueCampaignRecipients(
   if (filter.batchNumber) {
     params.push(filter.batchNumber);
     conditions.push(`p.batch_number = $${params.length}`);
+  }
+  if (filter.batchNumbers?.length) {
+    params.push(filter.batchNumbers);
+    conditions.push(`p.batch_number = ANY($${params.length}::int[])`);
   }
   if (filter.onlyUninvited) {
     conditions.push(
