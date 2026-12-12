@@ -190,12 +190,19 @@ export async function sendCampaignTestEmail(
       html: rendered.html
     });
   } catch (err) {
+    const providerError = err instanceof Error ? err.message : String(err);
+    const apiKey = getEnv().SENDY_API_KEY;
+    const diagnosticMessage = providerError
+      .replace(apiKey ? new RegExp(apiKey.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g') : /$^/, '[REDACTED]')
+      .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[email]');
+    logger.warn('Test email provider failed', {
+      provider: provider.providerName,
+      error: diagnosticMessage
+    });
     throw new AppError(
       502,
       'EMAIL_DELIVERY_FAILED',
-      `Failed to send test email via ${provider.providerName}: ${
-        err instanceof Error ? err.message : String(err)
-      }`
+      `Failed to send test email via ${provider.providerName}: ${providerError}`
     );
   }
 
