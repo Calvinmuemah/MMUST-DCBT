@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { getEnv } from '../../config/env.js';
 import type { EmailMessage, EmailProvider, EmailSendResult } from './EmailProvider.js';
 
@@ -25,7 +26,7 @@ export class SendyEmailProvider implements EmailProvider {
         Authorization: `Bearer ${env.SENDY_API_KEY}`,
         Accept: 'application/vnd.api+json',
         'Content-Type': 'application/vnd.api+json',
-        ...(message.idempotencyKey ? { 'Idempotency-Key': message.idempotencyKey } : {})
+        'Idempotency-Key': message.idempotencyKey ?? `sendy-${randomUUID()}`
       },
       body: JSON.stringify({
         data: {
