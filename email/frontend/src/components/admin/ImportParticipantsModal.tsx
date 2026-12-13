@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Upload, X } from 'lucide-react';
 import { apiRequest } from '../../lib/apiClient';
-import type { ImportPreviewResponse } from '../../types/api';
+import type { ImportPreviewResponse, ParticipantCollection } from '../../types/api';
 import { useToast } from '../common/ToastContext';
 
 export function ImportParticipantsModal({
@@ -16,10 +16,40 @@ export function ImportParticipantsModal({
   const { addToast } = useToast();
   const [file, setFile] = useState<File | null>(null);
   const [batchNumber, setBatchNumber] = useState('');
+  const [collections, setCollections] = useState<ParticipantCollection[]>([]);
+  const [loadingCollections, setLoadingCollections] = useState(false);
+  const [collectionsError, setCollectionsError] = useState<string | null>(null);
   const [preview, setPreview] = useState<ImportPreviewResponse | null>(null);
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [committing, setCommitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    setLoadingCollections(true);
+    setCollectionsError(null);
+    void apiRequest<{ collections: ParticipantCollection[] }>('/admin/email-campaigns')
+      .then((data) => {
+        if (!cancelled) setCollections(data.collections ?? []);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setCollectionsError(err instanceof Error ? err.message : 'Could not load existing batches');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingCollections(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
+
+  const nextBatchNumber = collections.reduce(
+    (highest, collection) => Math.max(highest, collection.batch_number),
+    0
+  ) + 1;
 
   if (!open) return null;
 
@@ -97,6 +127,11 @@ export function ImportParticipantsModal({
               {error}
             </div>
           )}
+          {collectionsError && (
+            <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+              Could not load existing batches. Refresh this page before creating a new batch. ({collectionsError})
+            </div>
+          )}
 
           <div className="grid gap-3 sm:grid-cols-[1fr_220px_auto] sm:items-end">
             <input
@@ -112,6 +147,7 @@ export function ImportParticipantsModal({
               Batch / Collection
               <select
                 value={batchNumber}
+                disabled={loadingCollections || Boolean(collectionsError)}
                 onChange={(e) => {
                   setBatchNumber(e.target.value);
                   setPreview(null);
@@ -119,12 +155,29 @@ export function ImportParticipantsModal({
                 className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
               >
                 <option value="">No collection</option>
-                {[1, 2, 3, 4, 5].map((batch) => (
-                  <option key={batch} value={batch}>
-                    Batch {batch}
+                {collections.map((collection) => (
+                  <option key={collection.batch_number} value={collection.batch_number}>
+                    Batch {collection.batch_number} ({collection.participant_count})
                   </option>
                 ))}
+                <option value={nextBatchNumber}>Batch {nextBatchNumber} (new)</option>
               </select>
+              <button
+                type="button"
+                disabled={loadingCollections || Boolean(collectionsError)}
+                onClick={() => {
+                  setBatchNumber(String(nextBatchNumber));
+                  setPreview(null);
+                }}
+                className="mt-2 text-xs font-semibold text-brand-700 hover:text-brand-900 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                + Create Batch {nextBatchNumber}
+              </button>
+              {batchNumber && !collections.some((collection) => collection.batch_number === Number(batchNumber)) && (
+                <p className="mt-1 text-[11px] text-slate-500">
+                  This batch is created when you import the file.
+                </p>
+              )}
             </label>
             <button
               type="submit"
