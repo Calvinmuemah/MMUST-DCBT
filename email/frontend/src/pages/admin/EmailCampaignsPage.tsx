@@ -41,6 +41,90 @@ If you have questions about the study, contact the research team at {{research_c
 Kind regards,
 MMUST DCBT Research Team`;
 
+type ProgressStatus = NonNullable<EmailCampaign['target_filter']['progressStatus']>;
+type MessageType = NonNullable<EmailCampaign['target_filter']['messageType']>;
+
+const MESSAGE_TEMPLATES: Record<Exclude<MessageType, 'custom'>, {
+  label: string; subject: string; body: string; status: ProgressStatus;
+}> = {
+  invitation: {
+    label: 'Initial invitation',
+    subject: 'Invitation to Participate — MMUST DCBT Research Study',
+    body: DEFAULT_TEMPLATE,
+    status: 'not_started'
+  },
+  opened: {
+    label: 'Opened portal, not started',
+    subject: 'MMUST DCBT Study — Invitation to Continue',
+    body: `Dear {{full_name}},
+
+Thank you for visiting the MMUST DCBT study portal. If you would like to participate, please return to the portal to read the study information and decide whether to consent. Participation is voluntary.
+
+Open the portal here:
+{{invitation_link}}
+
+Enter the email address where you received this message. Your Participant Reference Code is {{participant_code}}.
+
+For questions, contact {{research_contact_email}}.
+
+Kind regards,
+MMUST DCBT Research Team`,
+    status: 'opened'
+  },
+  reminder: {
+    label: 'Started, not completed',
+    subject: 'Reminder to Continue — MMUST DCBT Research Study',
+    body: `Dear {{full_name}},
+
+Thank you for starting the MMUST DCBT research questionnaires. If you would like to continue, please return to the participant portal to complete the remaining questionnaires. Your verified submissions are saved.
+
+Continue here:
+{{invitation_link}}
+
+Enter the same email address where you received this message. Your Participant Reference Code is {{participant_code}}.
+
+Participation remains voluntary. If you have questions or need help, contact {{research_contact_email}}.
+
+Kind regards,
+MMUST DCBT Research Team`,
+    status: 'started'
+  },
+  thanks: {
+    label: 'Completed — thank you',
+    subject: 'Thank You — MMUST DCBT Research Study',
+    body: `Dear {{full_name}},
+
+Thank you for completing the MMUST DCBT research questionnaires. We appreciate the time and effort you contributed to this study.
+
+If there are any study updates we are able to share, the research team will be in touch. For questions, please contact {{research_contact_email}}.
+
+Kind regards,
+MMUST DCBT Research Team`,
+    status: 'completed'
+  }
+};
+
+const PROGRESS_OPTIONS: Array<{ value: Exclude<ProgressStatus, 'all'>; label: string }> = [
+  { value: 'not_started', label: 'Not yet opened the portal' },
+  { value: 'opened', label: 'Opened the portal but did not start' },
+  { value: 'started', label: 'Started but not completed' },
+  { value: 'completed', label: 'Completed all questionnaires' },
+  { value: 'incomplete', label: 'All incomplete participants' }
+];
+
+interface CampaignForm {
+  name: string;
+  subject: string;
+  bodyTemplate: string;
+  school: string;
+  programme: string;
+  yearOfStudy: string;
+  batchNumber: string;
+  onlyUninvited: boolean;
+  progressStatus: ProgressStatus;
+  messageType: MessageType;
+}
+
 export function EmailCampaignsPage() {
   const { addToast } = useToast();
   const [campaigns, setCampaigns] = useState<EmailCampaign[]>([]);
@@ -51,7 +135,7 @@ export function EmailCampaignsPage() {
 
   const [showCreate, setShowCreate] = useState(false);
   const [editingCampaignId, setEditingCampaignId] = useState<string | null>(null);
-  const [createForm, setCreateForm] = useState({
+  const [createForm, setCreateForm] = useState<CampaignForm>({
     name: '',
     subject: 'Invitation to Participate — MMUST DCBT Research Study',
     bodyTemplate: DEFAULT_TEMPLATE,
@@ -60,7 +144,8 @@ export function EmailCampaignsPage() {
     yearOfStudy: '',
     batchNumber: '',
     onlyUninvited: true,
-    onlyIncomplete: false
+    progressStatus: 'not_started',
+    messageType: 'invitation'
   });
   const [creating, setCreating] = useState(false);
   const [startTargetCampaign, setStartTargetCampaign] = useState<EmailCampaign | null>(null);
@@ -122,7 +207,8 @@ export function EmailCampaignsPage() {
             yearOfStudy: createForm.yearOfStudy,
             batchNumber: createForm.batchNumber ? Number(createForm.batchNumber) : undefined,
             onlyUninvited: createForm.onlyUninvited,
-            onlyIncomplete: createForm.onlyIncomplete
+            progressStatus: createForm.progressStatus,
+            messageType: createForm.messageType
           }
         })
       });
@@ -138,6 +224,34 @@ export function EmailCampaignsPage() {
     }
   };
 
+  const selectMessageType = (messageType: MessageType) => {
+    if (messageType === 'custom') {
+      setCreateForm({ ...createForm, messageType });
+      return;
+    }
+    const next = MESSAGE_TEMPLATES[messageType];
+    const previous = createForm.messageType === 'custom'
+      ? null : MESSAGE_TEMPLATES[createForm.messageType];
+    if ((!previous || createForm.subject !== previous.subject || createForm.bodyTemplate !== previous.body) &&
+        !window.confirm('Replace the current subject and message with this template?')) return;
+    setCreateForm({
+      ...createForm,
+      messageType,
+      subject: next.subject,
+      bodyTemplate: next.body,
+      progressStatus: next.status,
+      onlyUninvited: messageType === 'invitation'
+    });
+  };
+
+  const selectProgress = (status: ProgressStatus) => {
+    setCreateForm({
+      ...createForm,
+      progressStatus: status,
+      onlyUninvited: status === 'not_started' ? createForm.onlyUninvited : false
+    });
+  };
+
   const openEditCampaign = (campaign: EmailCampaign) => {
     setEditingCampaignId(campaign.id);
     setCreateForm({
@@ -149,7 +263,9 @@ export function EmailCampaignsPage() {
       yearOfStudy: campaign.target_filter.yearOfStudy ?? '',
       batchNumber: String(campaign.target_filter.batchNumber ?? ''),
       onlyUninvited: campaign.target_filter.onlyUninvited ?? true,
-      onlyIncomplete: campaign.target_filter.onlyIncomplete ?? false
+      progressStatus: campaign.target_filter.progressStatus ??
+        (campaign.target_filter.onlyIncomplete ? 'incomplete' : 'all'),
+      messageType: campaign.target_filter.messageType ?? 'custom'
     });
     setShowCreate(true);
   };
@@ -323,7 +439,8 @@ export function EmailCampaignsPage() {
                   yearOfStudy: '',
                   batchNumber: '',
                   onlyUninvited: true,
-                  onlyIncomplete: false
+                  progressStatus: 'not_started',
+                  messageType: 'invitation'
                 });
                 setShowCreate(true);
               }}
@@ -515,6 +632,25 @@ export function EmailCampaignsPage() {
                 />
               </div>
               <div>
+                <label htmlFor="campaign-message-type" className="block text-xs font-medium text-slate-700">
+                  Message template
+                </label>
+                <select
+                  id="campaign-message-type"
+                  value={createForm.messageType}
+                  onChange={(e) => selectMessageType(e.target.value as MessageType)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
+                >
+                  {Object.entries(MESSAGE_TEMPLATES).map(([key, template]) => (
+                    <option key={key} value={key}>{template.label}</option>
+                  ))}
+                  <option value="custom">Custom message</option>
+                </select>
+                <p className="mt-1 text-xs text-slate-500">
+                  Choosing a template fills in the subject, message and matching recipient status. You can edit the message below.
+                </p>
+              </div>
+              <div>
                 <label className="block text-xs font-medium text-slate-700">Email Subject</label>
                 <input
                   required
@@ -569,6 +705,27 @@ export function EmailCampaignsPage() {
                   ))}
                 </select>
               </div>
+              <fieldset className="space-y-2 rounded-lg border border-slate-200 p-3 text-xs">
+                <legend className="px-1 font-semibold text-slate-700">Recipient progress</legend>
+                <p className="text-slate-500">Choose one status. Clear the selection to include all statuses.</p>
+                {PROGRESS_OPTIONS.map((option) => (
+                  <label key={option.value} className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={createForm.progressStatus === option.value}
+                      onChange={(e) => selectProgress(e.target.checked ? option.value : 'all')}
+                    />
+                    {option.label}
+                  </label>
+                ))}
+                <p className="text-slate-500">
+                  Portal visits are recorded after email entry. Started means consent was given. Declined and withdrawn participants are excluded from status-specific sends.
+                </p>
+                {createForm.messageType !== 'custom' &&
+                  createForm.progressStatus !== MESSAGE_TEMPLATES[createForm.messageType].status && (
+                    <p className="text-amber-700">The selected status differs from the message template. Check the wording before sending.</p>
+                  )}
+              </fieldset>
               <div className="flex flex-wrap gap-4 text-xs">
                 <label className="flex items-center gap-2">
                   <input
@@ -579,16 +736,6 @@ export function EmailCampaignsPage() {
                     }
                   />
                   Only participants not previously sent an email
-                </label>
-                <label className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={createForm.onlyIncomplete}
-                    onChange={(e) =>
-                      setCreateForm({ ...createForm, onlyIncomplete: e.target.checked })
-                    }
-                  />
-                  Only incomplete participants
                 </label>
               </div>
               <div className="flex justify-end gap-2 pt-3">

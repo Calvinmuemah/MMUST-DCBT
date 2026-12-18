@@ -21,6 +21,7 @@ import {
   markEmailLogFailure,
   markEmailLogSent,
   resetFailedLogsForRetry,
+  skipRecipientsWithChangedProgress,
   updateCampaignTargetFilter,
   updateDraftCampaign,
   updateCampaignStatus
@@ -300,6 +301,7 @@ export async function processCampaignBatchOnce(campaignId: string): Promise<{
 
   const remainingDailyQuota = env.EMAIL_DAILY_LIMIT - sentToday;
   const batchLimit = Math.min(env.EMAIL_BATCH_SIZE, remainingDailyQuota);
+  await skipRecipientsWithChangedProgress(campaignId, campaign.target_filter);
   const batch = await fetchPendingCampaignBatch(campaignId, batchLimit);
 
   if (batch.length === 0) {

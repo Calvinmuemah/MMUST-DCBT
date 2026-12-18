@@ -193,6 +193,24 @@ export async function updateCampaignStatus(
   return res.rows[0] ?? null;
 }
 
+// Portal access is recorded at email entry. Starting means consent was given.
+function progressCondition(status: TargetFilterInput['progressStatus']): string | null {
+  switch (status) {
+    case 'not_started':
+      return `p.consent_status = 'pending' AND p.opened_at IS NULL AND p.started_at IS NULL AND p.completed_at IS NULL`;
+    case 'opened':
+      return `p.consent_status = 'pending' AND p.opened_at IS NOT NULL AND p.started_at IS NULL AND p.completed_at IS NULL`;
+    case 'started':
+      return `p.consent_status = 'consented' AND p.started_at IS NOT NULL AND p.completed_at IS NULL`;
+    case 'completed':
+      return `p.consent_status = 'consented' AND p.completed_at IS NOT NULL`;
+    case 'incomplete':
+      return `p.consent_status IN ('pending', 'consented') AND p.completed_at IS NULL`;
+    default:
+      return null;
+  }
+}
+
 export async function enqueueCampaignRecipients(
   campaignId: string,
   filter: TargetFilterInput
@@ -233,6 +251,8 @@ export async function enqueueCampaignRecipients(
   if (filter.onlyIncomplete) {
     conditions.push(`p.completed_at IS NULL`);
   }
+  const progress = progressCondition(filter.progressStatus);
+  if (progress) conditions.push(`(${progress})`);
 
   const res = await query(
     `INSERT INTO email_logs (campaign_id, participant_id, recipient, status)
@@ -245,6 +265,24 @@ export async function enqueueCampaignRecipients(
   );
 
   return res.rowCount ?? 0;
+}
+
+// Participants can change status while a campaign waits for its daily quota.
+export async function skipRecipientsWithChangedProgress(
+  campaignId: string,
+  filter: TargetFilterInput
+): Promise<void> {
+  const progress = progressCondition(filter.progressStatus);
+  if (!progress) return;
+  await query(
+    `UPDATE email_logs el
+     SET status = 'skipped', error_message = 'Participant no longer matches the selected progress status',
+         updated_at = NOW()
+     FROM participants p
+     WHERE el.campaign_id = $1 AND el.status = 'pending' AND p.id = el.participant_id
+       AND (NOT (${progress}) OR NOT p.is_active OR p.consent_status IN ('declined', 'withdrawn'))`,
+    [campaignId]
+  );
 }
 
 export async function countSentEmailsLast24Hours(): Promise<number> {

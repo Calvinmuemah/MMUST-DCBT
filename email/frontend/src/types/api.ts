@@ -234,6 +234,8 @@ export interface EmailCampaign {
     yearOfStudy?: string;
     batchNumber?: number;
     batchNumbers?: number[];
+    progressStatus?: 'all' | 'not_started' | 'opened' | 'started' | 'completed' | 'incomplete';
+    messageType?: 'invitation' | 'opened' | 'reminder' | 'thanks' | 'custom';
     onlyUninvited?: boolean;
     onlyIncomplete?: boolean;
   };

@@ -1,11 +1,20 @@
 import { z } from 'zod';
 
+export const participantProgressStatusSchema = z.enum([
+  'all', 'not_started', 'opened', 'started', 'completed', 'incomplete'
+]);
+export const campaignMessageTypeSchema = z.enum([
+  'invitation', 'opened', 'reminder', 'thanks', 'custom'
+]);
+
 export const targetFilterSchema = z.object({
   school: z.string().trim().max(160).optional().default(''),
   programme: z.string().trim().max(160).optional().default(''),
   yearOfStudy: z.string().trim().max(40).optional().default(''),
   batchNumber: z.number().int().min(1).optional(),
   batchNumbers: z.array(z.number().int().min(1)).optional(),
+  progressStatus: participantProgressStatusSchema.optional().default('all'),
+  messageType: campaignMessageTypeSchema.optional(),
   onlyUninvited: z.boolean().optional().default(true),
   onlyIncomplete: z.boolean().optional().default(false)
 });
