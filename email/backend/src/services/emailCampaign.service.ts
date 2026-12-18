@@ -424,7 +424,9 @@ export async function startCampaign(
   const existingCount = campaign.total_recipients ?? 0;
 
   if (enqueuedCount === 0 && existingCount === 0) {
-    throw new BadRequestError('No eligible participants matched the campaign filters');
+    throw new BadRequestError(targetFilter.messageType === 'thanks'
+      ? 'No eligible participants remain for this thank-you campaign. Previously sent or queued thank-you emails are skipped.'
+      : 'No eligible participants matched the campaign filters');
   }
 
   await updateCampaignStatus(campaignId, 'sending', { markStarted: true });

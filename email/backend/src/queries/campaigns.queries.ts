@@ -1,4 +1,4 @@
-import { query } from '../db/pool.js';
+import { query, withTransaction } from '../db/pool.js';
 import type {
   CampaignLogsQuery,
   RetryFailedCampaignInput,
@@ -251,18 +251,31 @@ export async function enqueueCampaignRecipients(
   if (filter.onlyIncomplete) {
     conditions.push(`p.completed_at IS NULL`);
   }
+  if (filter.messageType === 'thanks') {
+    conditions.push(`NOT EXISTS (
+      SELECT 1 FROM email_logs prev
+      JOIN email_campaigns previous_campaign ON previous_campaign.id = prev.campaign_id
+      WHERE prev.participant_id = p.id
+        AND prev.status IN ('sent', 'pending')
+        AND previous_campaign.target_filter->>'messageType' = 'thanks'
+    )`);
+  }
   const progress = progressCondition(filter.progressStatus);
   if (progress) conditions.push(`(${progress})`);
 
-  const res = await query(
-    `INSERT INTO email_logs (campaign_id, participant_id, recipient, status)
+  const sql = `INSERT INTO email_logs (campaign_id, participant_id, recipient, status)
      SELECT $1, p.id, pc.email, 'pending'
      FROM participants p
      JOIN participant_contacts pc ON pc.participant_id = p.id
      WHERE ${conditions.join(' AND ')}
-     ON CONFLICT (campaign_id, participant_id) WHERE campaign_id IS NOT NULL DO NOTHING`,
-    params
-  );
+     ON CONFLICT (campaign_id, participant_id) WHERE campaign_id IS NOT NULL DO NOTHING`;
+  // Serialize thank-you campaign queues so simultaneous starts cannot reserve the same recipients.
+  const res = filter.messageType === 'thanks'
+    ? await withTransaction(async (client) => {
+        await client.query("SELECT pg_advisory_xact_lock(hashtext('thank-you-campaign-queue'))");
+        return client.query(sql, params);
+      })
+    : await query(sql, params);
 
   return res.rowCount ?? 0;
 }
@@ -273,8 +286,7 @@ export async function skipRecipientsWithChangedProgress(
   filter: TargetFilterInput
 ): Promise<void> {
   const progress = progressCondition(filter.progressStatus);
-  if (!progress) return;
-  await query(
+  if (progress) await query(
     `UPDATE email_logs el
      SET status = 'skipped', error_message = 'Participant no longer matches the selected progress status',
          updated_at = NOW()
@@ -283,6 +295,24 @@ export async function skipRecipientsWithChangedProgress(
        AND (NOT (${progress}) OR NOT p.is_active OR p.consent_status IN ('declined', 'withdrawn'))`,
     [campaignId]
   );
+  if (filter.messageType === 'thanks') {
+    // A failed email may have been retried after another campaign was started.
+    await query(
+      `UPDATE email_logs el
+       SET status = 'skipped', error_message = 'Thank-you email already sent or queued',
+           updated_at = NOW()
+       WHERE el.campaign_id = $1 AND el.status = 'pending'
+         AND EXISTS (
+           SELECT 1 FROM email_logs prev
+           JOIN email_campaigns previous_campaign ON previous_campaign.id = prev.campaign_id
+           WHERE prev.participant_id = el.participant_id AND prev.id <> el.id
+             AND previous_campaign.target_filter->>'messageType' = 'thanks'
+             AND (prev.status = 'sent' OR
+               (prev.status = 'pending' AND (prev.created_at, prev.id) < (el.created_at, el.id)))
+         )`,
+      [campaignId]
+    );
+  }
 }
 
 export async function countSentEmailsLast24Hours(): Promise<number> {

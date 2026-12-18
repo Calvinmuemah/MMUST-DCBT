@@ -649,6 +649,12 @@ export function EmailCampaignsPage() {
                 <p className="mt-1 text-xs text-slate-500">
                   Choosing a template fills in the subject, message and matching recipient status. You can edit the message below.
                 </p>
+                {createForm.messageType === 'thanks' && (
+                  <p className="mt-2 rounded-lg bg-emerald-50 p-2 text-xs text-emerald-800">
+                    Thank-you campaigns automatically skip participants who already received or have a queued thank-you email.
+                    Participants whose earlier thank-you failed can be included again.
+                  </p>
+                )}
               </div>
               <div>
                 <label className="block text-xs font-medium text-slate-700">Email Subject</label>
